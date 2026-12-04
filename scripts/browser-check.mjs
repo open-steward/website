@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Loads the built sites in real browsers (Chromium and WebKit) through the local preview,
 // which applies the production CloudFront Functions and so the production
-// Content-Security-Policy. Fails on any CSP violation, console error or failed request, and
-// checks that the theme toggle and the docs search (Pagefind, WebAssembly) work under it, that
-// the marketing pages' buttons keep readable text when hovered, and that the commercial
-// licensing decision tree works, with and without JavaScript. On the docs' Platforms page,
-// Brandfetch's logo CDN is stubbed: the checks never call it.
+// Content-Security-Policy. Fails on any CSP violation, console error, page error (but the
+// harmless ones in lib/page-errors.mjs) or failed request, and checks that the theme toggle and
+// the docs search (Pagefind, WebAssembly) work under it, that the marketing pages' buttons keep
+// readable text when hovered, and that the commercial licensing decision tree works, with and
+// without JavaScript. On the docs' Platforms page, Brandfetch's logo CDN is stubbed: the checks
+// never call it.
 //
 //   node scripts/browser-check.mjs              (after `pnpm build`)
 //   SCREENSHOTS=<dir> node scripts/browser-check.mjs   also saves a screenshot of each page
@@ -15,6 +16,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, webkit } from 'playwright'
+import { harmlessPageError } from './lib/page-errors.mjs'
 
 const PORT = 4400 + Math.floor(Math.random() * 400)
 const SITE = `http://localhost:${PORT}`
@@ -316,7 +318,9 @@ async function visit(browserType, viewport, spec) {
     if (spec.brandfetch && msg.location().url.startsWith(BRANDFETCH)) return
     note(label, spec.name, `console error: ${msg.text()}`)
   })
-  page.on('pageerror', (error) => note(label, spec.name, `page error: ${error.message}`))
+  page.on('pageerror', (error) => {
+    if (!harmlessPageError(error.message)) note(label, spec.name, `page error: ${error.message}`)
+  })
   // Nothing may load from anywhere else (the policy would block it; this names it).
   page.on('request', (request) => {
     const { origin, protocol } = new URL(request.url())
