@@ -1,14 +1,15 @@
 # Keeps the docs in step with the product. Every hour, scripts/product-sync.mjs takes one step:
 # when the product's main has moved past product.json's pin, in files the site reads, it opens
-# (or updates) one pull request that moves the pin and starts Site's "Build and check" on it;
-# once that passes, it merges the PR and starts Site on main, which deploys. A sync that changes
+# (or updates) one pull request that moves the pin and approves its checks, which GitHub holds
+# for approval on a PR this token opens; once Site's "Build and check" passes, it merges the PR
+# and starts Site on main, which deploys. A sync that changes
 # more than the product's docs text (its code or styles) waits for a person to merge it instead.
 # README: "Staying in sync with the product".
 #
 # No stored credential: the job uses its own GITHUB_TOKEN, which lasts only as long as the job.
 # It runs only on main, installs nothing, and skips until the repository variable PRODUCT_SYNC
-# is "on". SYNC_ASSIGNEE (a GitHub login, optional) is assigned to a sync PR that fails its
-# checks or stays open for a day.
+# is "on". SYNC_ASSIGNEE (a GitHub login, optional) is assigned to a sync PR that needs a person:
+# its checks failed or could not be approved, it waits for a review, or it stays open for a day.
 #
 # Every action is pinned to a full commit SHA; the comment names its release.
 
@@ -35,7 +36,7 @@ jobs:
     permissions:
       contents: write # the branch's one commit, and the merge (main's ruleset still applies)
       pull-requests: write # the PR and its comments
-      actions: write # start site.yml: the checks on the branch, the deploy on main
+      actions: write # approve the sync PR's held checks; start site.yml (the deploy) on main
       checks: read # read the checks' result
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

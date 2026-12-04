@@ -50,7 +50,7 @@ export function siteChanged(compare, paths) {
  *   productCommit: string,   the commit the PR's product.json pins
  *   baseSha: string,         the website commit the PR's commit sits on
  *   createdAt: number,
- *   checks: 'missing' | 'pending' | 'success' | 'failure',   the CHECK run on its head
+ *   checks: 'missing' | 'held' | 'pending' | 'success' | 'failure',   its checks (prChecks)
  *   notes: string[],         markers of the reports already made on it
  * }} state.pr  the open sync PR
  * @param {string | null} [state.skipped]  the product commit of the last sync PR closed
@@ -60,9 +60,9 @@ export function siteChanged(compare, paths) {
  * @param {boolean} [state.reviewFirst]  whether they change more than the docs' text (needsReview):
  *        then a person merges the PR, not this script
  * @param {number} state.now
- * @returns {{ kind: 'none' | 'close' | 'update' | 'check' | 'merge' } | { kind: 'notify', marker: string, message: string }}
- *   update: rebuild the branch and the PR, and start the checks; check: start them again;
- *   merge: the checks passed on what would merge
+ * @returns {{ kind: 'none' | 'close' | 'update' | 'approve' | 'merge' } | { kind: 'notify', marker: string, message: string }}
+ *   update: rebuild the branch and the PR, and approve its checks; approve: approve the checks
+ *   GitHub holds; merge: the checks passed on what would merge
  */
 export function decide({ pinned, latest, mainSha, pr, skipped = null, changesSite = true, reviewFirst = false, now }) {
   if (latest === pinned) return pr ? { kind: 'close' } : { kind: 'none' }
@@ -71,7 +71,22 @@ export function decide({ pinned, latest, mainSha, pr, skipped = null, changesSit
   // branch, so the checks run again on what would merge.
   if (!pr || pr.productCommit !== latest || pr.baseSha !== mainSha) return { kind: 'update' }
 
+  // A report on this commit already said why it did not merge, or why the sync did not approve
+  // its checks: leave it to a person (report() fails the run each time).
+  const said = (...kinds) => kinds.some((kind) => pr.notes.includes(`${kind}:${pr.headSha}`))
+  const stale =
+    now - pr.createdAt > STALE_HOURS * HOUR && !pr.notes.includes('stale')
+      ? {
+          kind: 'notify',
+          marker: 'stale',
+          message:
+            `This sync has been open for more than ${STALE_HOURS} hours, and "Build and check" has not finished on it. ` +
+            "The repository's Actions tab shows whether the run is stuck; the next hourly run merges once it passes.",
+        }
+      : null
+
   if (pr.checks === 'success') {
+    if (said('refused', 'merge-refused')) return { kind: 'none' }
     if (!reviewFirst) return { kind: 'merge' }
     const marker = `review:${pr.headSha}`
     if (pr.notes.includes(marker)) return { kind: 'none' }
@@ -85,7 +100,25 @@ export function decide({ pinned, latest, mainSha, pr, skipped = null, changesSit
         'commit. To skip this product commit instead, close this PR: the next commit on the product main opens a new one.',
     }
   }
-  if (pr.checks === 'missing') return { kind: 'check' }
+  // GitHub holds the checks of a PR this token opened or moved until someone approves them.
+  // Once the sync was refused on this commit (it said so on the PR), a person approves them;
+  // checks still held a day on, after approvals GitHub accepted, get the stale notice once.
+  if (pr.checks === 'held') {
+    if (said('refused', 'approve-refused')) return { kind: 'none' }
+    return stale ?? { kind: 'approve' }
+  }
+  if (pr.checks === 'missing') {
+    const marker = `no-run:${pr.headSha}`
+    if (pr.notes.includes(marker)) return { kind: 'none' }
+    return {
+      kind: 'notify',
+      marker,
+      message:
+        `GitHub started no "Site" run on this sync's head commit, so "Build and check" cannot pass and it will not ` +
+        'merge. To start one, close this PR and reopen it right away (a sync PR left closed skips its product ' +
+        'commit): the checks then run as yours.',
+    }
+  }
   if (pr.checks === 'failure') {
     const marker = `failed:${pr.headSha}`
     if (pr.notes.includes(marker)) return { kind: 'none' }
@@ -100,16 +133,29 @@ export function decide({ pinned, latest, mainSha, pr, skipped = null, changesSit
     }
   }
 
-  if (now - pr.createdAt > STALE_HOURS * HOUR && !pr.notes.includes('stale')) {
-    return {
-      kind: 'notify',
-      marker: 'stale',
-      message:
-        `This sync has been open for more than ${STALE_HOURS} hours, and "Build and check" has not finished on it. ` +
-        "The repository's Actions tab shows whether the run is stuck; the next hourly run merges once it passes.",
-    }
-  }
-  return { kind: 'none' }
+  return stale ?? { kind: 'none' }
+}
+
+/**
+ * The sync PR's own site.yml run among a commit's pull_request runs (newest first): from this
+ * repository's sync branch. A fork's PR can carry the same commit; its run is not the sync's,
+ * and the sync must never approve it.
+ */
+export const ownSiteRun = (runs, repo) =>
+  runs.find((run) => run.head_repository?.full_name === repo && run.head_branch === BRANCH) ?? null
+
+/**
+ * The state of the PR's checks. Only a run of site.yml for the `pull_request` event counts: GitHub
+ * evaluates no check of a `workflow_dispatch` run for a PR's required checks.
+ *
+ * @param {null | { status: string, conclusion: string | null }} siteRun  the newest such run on its head
+ * @param {{ status: string, conclusion: string | null }[]} checkRuns  that run's CHECK check runs
+ */
+export function prChecks(siteRun, checkRuns) {
+  if (siteRun === null) return 'missing'
+  if (siteRun.conclusion === 'action_required') return 'held'
+  if (checkRuns.length === 0) return siteRun.status === 'completed' ? 'failure' : 'pending'
+  return checksState(checkRuns)
 }
 
 /** The state of the PR's head, from its CHECK check runs (the API's latest per name). */

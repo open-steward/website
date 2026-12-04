@@ -2,8 +2,8 @@
 # to main, deploys the checked build with the GitHub OIDC deploy role.
 #
 # The work is split into jobs, and a pull request runs only the ones its files can affect
-# (the "What changed" job decides; pushes to main and manual runs, the product sync's
-# included, run everything):
+# (the "What changed" job decides; pushes to main and manual runs, the product sync's deploy
+# on main included, run everything):
 #
 #   What changed  ->  Stack            infra/: its tests and typecheck
 #                 ->  Sites            unit tests, build, typecheck, built-HTML check; keeps out/
@@ -21,8 +21,9 @@
 # credential, but it holds the AWS account ID and run logs are public here; as a secret it is
 # masked. The deploy job skips until BUCKET_NAME is set.
 #
-# The product sync (product-sync.yml) starts this workflow itself, on its branch and then on
-# main: what its token does starts no workflow.
+# The product sync (product-sync.yml) approves this workflow's run on its PR, which GitHub holds
+# on a PR the sync's token opens, and after merging starts it on main itself: a push that token
+# makes starts no workflow.
 #
 # Every action is pinned to a full commit SHA; the comment names its release.
 

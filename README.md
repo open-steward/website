@@ -233,7 +233,10 @@ every hour, from main: product-sync.yml runs scripts/product-sync.mjs, which tak
   product main = product.json's pin, or nothing the site reads changed   -> nothing to do
   no sync PR yet, or the product or main moved since                      -> build the branch
       product-sync: one commit on main moving the pin (minus the patches the product now
-      carries); open or update the PR "Sync docs to opensteward@<sha>"; start site.yml on it
+      carries); open or update the PR "Sync docs to opensteward@<sha>"; approve its checks
+  GitHub still holds the PR's checks                                      -> approve them
+      check the branch (one commit on main, only the pin and patch deletions), then approve
+      the PR's held "Site" run, as a person with write access would
   site.yml's "Build and check" passed, only the product's text changed    -> merge
       check the branch again (one commit on main, only the pin and patch deletions), merge it
       with a merge commit, start site.yml on main: Build and check, then Deploy
@@ -250,22 +253,32 @@ it. `scripts/product-sync.mjs --dry-run` prints what a run would do without doin
 job and revokes when it ends: there is no key, App or personal token to leak. The job runs only on
 `main`, only code from `main`, and installs nothing. Its token may write contents (the branch and
 the merge, which the "Protect main" ruleset still governs), pull requests and workflow runs (to
-start `site.yml`). What that token does starts no workflow (GitHub's rule), which is why the
-script starts `site.yml` itself; the deploy role still trusts only `main`. The product repository
+approve the PR's checks and start the deploy). GitHub holds the checks of a pull request this
+token opens until someone with write access approves them, and it counts no check of a
+`workflow_dispatch` run toward a PR's required checks, so the script approves the PR's held
+`Site` run itself, once the branch passes the check below. A push this token makes to `main`
+starts no workflow (GitHub's rule), so after a merge the script starts `site.yml` on `main`
+itself; the deploy role still trusts only `main`. The product repository
 holds nothing and is read anonymously.
 
 **Guards, because the sync merges with no one reading it:**
 
-- Just before merging, the script checks the branch again: one commit on main, changing nothing
-  but `product.json`'s `commit` (to the product's main) and deleting patches under
-  `product-patches/`. Anything else, from a bug or from someone pushing to the branch, is not
-  merged. It merges only the commit the checks passed on.
+- Before approving the checks, and again just before merging, the script checks the branch: one
+  commit on main, changing nothing but `product.json`'s `commit` (to the product's main) and
+  deleting patches under `product-patches/`. Anything else, from a bug or from someone pushing to
+  the branch, gets no approval and is not merged. So the checks it approves run `main`'s own
+  workflow, with a read-only token and no deploy access. It merges only the commit the checks
+  passed on.
 - "Build and check" checks a sync like any other change: the pin must be on the product's
   `main`, then the CSP, the built-HTML check, the browser check, and the sidebar check above.
 - When the check fails, the run comments once and assigns `SYNC_ASSIGNEE`, so GitHub emails you,
   and that run fails. Fix it on main: the next run rebuilds the branch on top of the fix. To skip
   a product commit instead, close its PR; the next product commit opens a new one. A PR open for
   more than a day gets one comment too.
+- If GitHub refuses the sync's approval, the run says so once the same way: approve the checks
+  yourself ("Approve workflows to run" on the PR), and the next run merges once they pass. If
+  GitHub started no checks on the PR at all, it says that too: close the PR and reopen it at once
+  (a sync PR left closed skips its product commit), and the checks run as yours.
 
 **Only the product's text merges by itself.** A sync merges unattended when the product changed
 nothing the site reads but `docs/`, `README.md` and `COMMERCIAL-LICENSE.md`. When it also changes
@@ -303,8 +316,8 @@ gh run watch --repo open-steward/website
 ```
 
 If the pin is already the product's main, the run says so and stops. Otherwise it opens the PR
-and starts "Build and check" on it; the next hourly run merges it (or run the workflow again once
-the check has passed), and the deploy follows.
+and approves its checks; the next hourly run merges it (or run the workflow again once the check
+has passed), and the deploy follows.
 
 ## Deploying
 

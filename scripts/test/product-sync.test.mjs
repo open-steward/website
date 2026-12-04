@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checksState, decide, mergeProblem, needsReview, prBody, siteChanged } from '../lib/product-sync.mjs'
+import { checksState, decide, mergeProblem, needsReview, ownSiteRun, prBody, prChecks, siteChanged } from '../lib/product-sync.mjs'
 
 const A = 'a'.repeat(40)
 const B = 'b'.repeat(40)
@@ -46,8 +46,39 @@ describe('decide', () => {
     expect(run({ pr: pr() })).toEqual({ kind: 'none' })
   })
 
-  it('starts the checks when none has run on the branch', () => {
-    expect(run({ pr: pr({ checks: 'missing' }) })).toEqual({ kind: 'check' })
+  it('approves the checks GitHub holds on a PR this token opened or moved, review or not', () => {
+    expect(run({ pr: pr({ checks: 'held' }) })).toEqual({ kind: 'approve' })
+    expect(run({ reviewFirst: true, pr: pr({ checks: 'held' }) })).toEqual({ kind: 'approve' })
+  })
+
+  it('leaves held checks to a person once the sync was refused on that commit, instead of failing every hour', () => {
+    expect(run({ pr: pr({ checks: 'held', notes: [`approve-refused:${HEAD}`] }) })).toEqual({ kind: 'none' })
+    expect(run({ pr: pr({ checks: 'held', notes: [`refused:${HEAD}`] }) })).toEqual({ kind: 'none' })
+    // A new commit on the branch is approved again.
+    expect(run({ pr: pr({ checks: 'held', headSha: 'e'.repeat(40), notes: [`approve-refused:${HEAD}`] }) })).toEqual({ kind: 'approve' })
+  })
+
+  it('says once that held checks stay held after a day, rather than approving them quietly every hour', () => {
+    const stale = run({ pr: pr({ checks: 'held', createdAt: NOW - 25 * HOUR }) })
+    expect(stale.kind).toBe('notify')
+    expect(stale.marker).toBe('stale')
+    expect(run({ pr: pr({ checks: 'held', createdAt: NOW - 25 * HOUR, notes: ['stale'] }) })).toEqual({ kind: 'approve' })
+  })
+
+  it('tries a merge GitHub or the branch check refused only once per commit, instead of failing every hour', () => {
+    expect(run({ pr: pr({ checks: 'success', notes: [`merge-refused:${HEAD}`] }) })).toEqual({ kind: 'none' })
+    expect(run({ pr: pr({ checks: 'success', notes: [`refused:${HEAD}`] }) })).toEqual({ kind: 'none' })
+    expect(run({ pr: pr({ checks: 'success', headSha: 'e'.repeat(40), notes: [`merge-refused:${HEAD}`] }) })).toEqual({ kind: 'merge' })
+    // Checks a person approved after the sync's approval was refused merge as usual.
+    expect(run({ pr: pr({ checks: 'success', notes: [`approve-refused:${HEAD}`] }) })).toEqual({ kind: 'merge' })
+  })
+
+  it('tells the assignee once when GitHub started no checks on the branch', () => {
+    const first = run({ pr: pr({ checks: 'missing' }) })
+    expect(first.kind).toBe('notify')
+    expect(first.marker).toBe(`no-run:${HEAD}`)
+    expect(first.message).toMatch(/close this PR and reopen it/)
+    expect(run({ pr: pr({ checks: 'missing', notes: [`no-run:${HEAD}`] }) })).toEqual({ kind: 'none' })
   })
 
   it('merges once the checks pass', () => {
@@ -185,6 +216,42 @@ describe('checksState', () => {
     expect(checksState([{ status: 'completed', conclusion: 'success' }])).toBe('success')
     expect(checksState([{ status: 'completed', conclusion: 'failure' }])).toBe('failure')
     expect(checksState([{ status: 'completed', conclusion: 'timed_out' }])).toBe('failure')
+  })
+})
+
+describe('prChecks', () => {
+  const siteRun = (over = {}) => ({ id: 1, status: 'completed', conclusion: 'success', ...over })
+  const passed = [{ status: 'completed', conclusion: 'success' }]
+
+  it('is missing when GitHub started no pull_request run on the head', () => {
+    expect(prChecks(null, [])).toBe('missing')
+  })
+
+  it('is held while the run waits for approval', () => {
+    expect(prChecks(siteRun({ conclusion: 'action_required' }), [])).toBe('held')
+  })
+
+  it("follows the run's check once it runs", () => {
+    expect(prChecks(siteRun({ status: 'queued', conclusion: null }), [])).toBe('pending')
+    expect(prChecks(siteRun({ status: 'in_progress', conclusion: null }), [{ status: 'queued', conclusion: null }])).toBe('pending')
+    expect(prChecks(siteRun(), passed)).toBe('success')
+    expect(prChecks(siteRun({ conclusion: 'failure' }), [{ status: 'completed', conclusion: 'failure' }])).toBe('failure')
+  })
+
+  it('fails a finished run that never reached the check (cancelled, say)', () => {
+    expect(prChecks(siteRun({ conclusion: 'cancelled' }), [])).toBe('failure')
+  })
+})
+
+describe('ownSiteRun', () => {
+  const REPO = 'open-steward/website'
+  const siteRun = (id, repo, branch = 'product-sync') => ({ id, head_branch: branch, head_repository: { full_name: repo } })
+
+  it("takes the newest run from this repository's sync branch, never a fork's PR on the same commit", () => {
+    expect(ownSiteRun([siteRun(3, 'someone/website'), siteRun(2, REPO)], REPO)?.id).toBe(2)
+    expect(ownSiteRun([siteRun(3, REPO, 'other-branch'), siteRun(2, REPO)], REPO)?.id).toBe(2)
+    expect(ownSiteRun([siteRun(3, 'someone/website')], REPO)).toBeNull()
+    expect(ownSiteRun([], REPO)).toBeNull()
   })
 })
 

@@ -4,18 +4,21 @@
 //
 //   - the product's main has moved past product.json's pin, in files the site reads: make the
 //     branch product-sync one commit on main that moves the pin (minus the patches the product
-//     now carries), open or update its pull request, and start site.yml's "Build and check" on
-//     the branch;
-//   - that check passed: check the branch again (mergeProblem), merge the PR, and start site.yml
-//     on main, which checks the merge and deploys it. When the product changed more than its
-//     docs text (needsReview), ask for a review on the PR instead, once: a person merges it;
+//     now carries), open or update its pull request, and approve its checks (below);
+//   - GitHub still holds the checks: check the branch (mergeProblem), then approve them;
+//   - "Build and check" passed: check the branch again, merge the PR, and start site.yml on main,
+//     which checks the merge and deploys it. When the product changed more than its docs text
+//     (needsReview), ask for a review on the PR instead, once: a person merges it;
 //   - the check failed, or the PR is stuck: say so on the PR, once.
 //
 // The only credential is the workflow's own GITHUB_TOKEN, which exists only while the job runs.
-// What that token does starts no workflow (GitHub's rule, so a workflow cannot loop), except a
-// workflow_dispatch: so this script starts the checks and the deploy itself. The commit is made
-// through the API, so GitHub signs it; no git credentials are written, and nothing is installed
-// in the job. README: "Staying in sync with the product".
+// GitHub runs the pull_request checks of a PR that token opened or moved only once someone with
+// write access approves them, and it counts no check of a workflow_dispatch run toward a PR's
+// required checks: so this script approves the PR's held "Site" run, after checking that the
+// branch only moves the pin. A push that token makes to main starts no workflow (GitHub's rule,
+// so a workflow cannot loop), so after a merge the script starts the deploy with a
+// workflow_dispatch. The commit is made through the API, so GitHub signs it; no git credentials
+// are written, and nothing is installed in the job. README: "Staying in sync with the product".
 //
 // --dry-run reads everything and prints the writes instead of making them, changing no file:
 //   GITHUB_TOKEN=$(gh auth token) GITHUB_REPOSITORY=open-steward/website GITHUB_SHA=<main> node scripts/product-sync.mjs --dry-run
@@ -24,7 +27,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BRANCH, CHECK, checksState, decide, mergeProblem, needsReview, prBody, siteChanged } from './lib/product-sync.mjs'
+import { BRANCH, CHECK, decide, mergeProblem, needsReview, ownSiteRun, prBody, prChecks, siteChanged } from './lib/product-sync.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -79,8 +82,11 @@ const pinAt = async (ref) => {
   return JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'))
 }
 const comment = (number, body) => write('POST', `/repos/${repo}/issues/${number}/comments`, { body })
-/** Starts site.yml on a branch: "Build and check", and on main the deploy after it. */
+/** Starts site.yml on main: "Build and check", then the deploy. */
 const runSite = (ref) => write('POST', `/repos/${repo}/actions/workflows/site.yml/dispatches`, { ref })
+/** The sync PR's newest site.yml run for the pull_request event on a commit, or null (ownSiteRun). */
+const siteRunOn = async (sha) =>
+  ownSiteRun((await read(`/repos/${repo}/actions/workflows/site.yml/runs?event=pull_request&head_sha=${sha}&per_page=20`)).workflow_runs, repo)
 
 // The product's main, read anonymously (the product repository is public).
 const latest = execFileSync('git', ['ls-remote', pin.repository, 'refs/heads/main'], { encoding: 'utf8', env: childEnv }).split('\t')[0]
@@ -94,7 +100,11 @@ if (open.length > 0) {
   const p = open[0]
   const headSha = p.head.sha
   const head = await read(`/repos/${repo}/commits/${headSha}`)
-  const runs = await read(`/repos/${repo}/commits/${headSha}/check-runs?filter=latest&check_name=${encodeURIComponent(CHECK)}`)
+  // Only the pull_request run's checks count toward main's required checks (prChecks).
+  const siteRun = await siteRunOn(headSha)
+  const checkRuns = siteRun
+    ? (await read(`/repos/${repo}/check-suites/${siteRun.check_suite_id}/check-runs?filter=latest&check_name=${encodeURIComponent(CHECK)}`)).check_runs
+    : []
   const comments = await read(`/repos/${repo}/issues/${p.number}/comments?per_page=100`)
   pr = {
     number: p.number,
@@ -103,7 +113,8 @@ if (open.length > 0) {
     productCommit: (await pinAt(headSha)).commit,
     baseSha: head.parents[0]?.sha,
     createdAt: Date.parse(p.created_at),
-    checks: checksState(runs.check_runs),
+    siteRunId: siteRun?.id,
+    checks: prChecks(siteRun, checkRuns),
     notes: comments.flatMap((c) => [...(c.body ?? '').matchAll(/<!-- product-sync:(\S+) -->/g)].map((m) => m[1])),
   }
 } else {
@@ -139,14 +150,55 @@ console.log(
     `${changesSite ? '' : ', nothing the site reads changed'}${reviewFirst && changesSite ? ', waits for a review' : ''}: ${decision.kind}`,
 )
 
-/** Says something on the PR once (per marker), assigns SYNC_ASSIGNEE, and fails this run. */
-async function report(marker, message) {
-  if (!pr.notes.includes(marker)) {
-    await comment(pr.number, `${message}\n\n<!-- product-sync:${marker} -->`)
-    if (assignee !== '') await write('POST', `/repos/${repo}/issues/${pr.number}/assignees`, { assignees: [assignee] })
+/** Says something on a PR (the sync PR by default) once per marker, assigns SYNC_ASSIGNEE, and fails this run. */
+async function report(marker, message, { number, notes } = pr) {
+  if (!notes.includes(marker)) {
+    await comment(number, `${message}\n\n<!-- product-sync:${marker} -->`)
+    if (assignee !== '') await write('POST', `/repos/${repo}/issues/${number}/assignees`, { assignees: [assignee] })
   }
-  console.log(`::error::sync PR #${pr.number}: ${message}`)
+  console.log(`::error::sync PR #${number}: ${message}`)
   process.exitCode = 1
+}
+
+// What to do about a branch the sync refuses. Closing the PR would skip its product commit; a new
+// commit on main or the product's main makes the sync rebuild the branch from scratch.
+const RESTART =
+  'Close this PR to skip this product commit (the next one opens a new sync PR), or leave it open: the next ' +
+  'commit on main or on the product main rebuilds the branch.'
+
+/** Why the branch at headSha must not run its checks or merge, or null (mergeProblem). */
+async function branchProblem(headSha) {
+  const c = await read(`/repos/${repo}/compare/${mainSha}...${headSha}`)
+  return mergeProblem({
+    compare: { aheadBy: c.ahead_by, behindBy: c.behind_by, files: c.files.map((f) => ({ filename: f.filename, status: f.status })) },
+    mainPin: pin,
+    headPin: await pinAt(headSha),
+    latest,
+  })
+}
+
+/**
+ * Approves the held "Site" run on the sync PR's head commit, once the branch is checked to move
+ * only the pin: the approval lets that commit's checks run, as a person's approval would.
+ */
+async function approve(target, headSha, runId) {
+  const problem = await branchProblem(headSha)
+  if (problem) {
+    await report(`refused:${headSha}`, `The sync will not run the checks on this or merge it: ${problem}. ${RESTART}`, target)
+    return
+  }
+  const approved = await write('POST', `/repos/${repo}/actions/runs/${runId}/approve`, undefined, { allow: [403, 404, 409, 422] })
+  if (!approved.ok) {
+    await report(
+      `approve-refused:${headSha}`,
+      `GitHub holds this PR's checks until someone approves them, and it refused the sync's approval: ` +
+        `${approved.data?.message ?? approved.status}. Approve them yourself ("Approve workflows to run" on this PR); ` +
+        'once "Build and check" passes, the next hourly run merges it.',
+      target,
+    )
+    return
+  }
+  console.log(`${dryRun ? '[dry run] would have ' : ''}approved the held "Site" run ${runId} on #${target.number}`)
 }
 
 if (decision.kind === 'close') {
@@ -156,21 +208,12 @@ if (decision.kind === 'close') {
 
 if (decision.kind === 'notify') await report(decision.marker, decision.message)
 
-if (decision.kind === 'check') {
-  await runSite(BRANCH)
-  console.log(`started "${CHECK}" on ${BRANCH} for #${pr.number}`)
-}
+if (decision.kind === 'approve') await approve(pr, pr.headSha, pr.siteRunId)
 
 if (decision.kind === 'merge') {
-  const c = await read(`/repos/${repo}/compare/${mainSha}...${pr.headSha}`)
-  const problem = mergeProblem({
-    compare: { aheadBy: c.ahead_by, behindBy: c.behind_by, files: c.files.map((f) => ({ filename: f.filename, status: f.status })) },
-    mainPin: pin,
-    headPin: await pinAt(pr.headSha),
-    latest,
-  })
+  const problem = await branchProblem(pr.headSha)
   if (problem) {
-    await report(`refused:${pr.headSha}`, `The sync will not merge this: ${problem}. Close this PR; the next run opens a fresh one.`)
+    await report(`refused:${pr.headSha}`, `The sync will not merge this: ${problem}. ${RESTART}`)
   } else {
     // `sha`: only the commit that was checked merges. The message is set here, not taken from the PR.
     const merged = await write(
@@ -243,6 +286,19 @@ if (decision.kind === 'update') {
   }
   if (replaced) await comment(replaced.number, `Replaced by #${number}: the branch had to be made afresh.`)
 
-  await runSite(BRANCH)
-  console.log(`#${number}: ${title}${deletedPatches.length > 0 ? `, deleting ${deletedPatches.join(', ')}` : ''}; started "${CHECK}"`)
+  console.log(`#${number}: ${title}${deletedPatches.length > 0 ? `, deleting ${deletedPatches.join(', ')}` : ''}`)
+
+  // GitHub starts the PR's checks a moment after the push and holds them: approve them now
+  // rather than at the next hourly run.
+  if (dryRun) {
+    console.log('[dry run] would wait for the PR\'s "Site" run and approve it if GitHub holds it')
+  } else {
+    let siteRun = null
+    for (let tries = 0; tries < 12 && siteRun?.conclusion !== 'action_required'; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 5000))
+      siteRun = await siteRunOn(commit.data.sha)
+    }
+    if (siteRun?.conclusion === 'action_required') await approve({ number, notes: [] }, commit.data.sha, siteRun.id)
+    else console.log(siteRun ? `"Site" run ${siteRun.id} is ${siteRun.status}, not held` : 'no "Site" run yet: the next hourly run looks again')
+  }
 }
