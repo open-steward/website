@@ -12,6 +12,7 @@
 //      site, as warnings in the product docs (they come from the product repository).
 //   4. The Markdown copies for agents: every page's <link rel="alternate"> and every link in
 //      the two llms.txt files on these hosts resolves.
+//   5. Each host has a robots.txt that names its own sitemap, and the sitemap is in the build.
 //
 //   node scripts/check-built-html.mjs [out]
 
@@ -187,6 +188,22 @@ for (const site of ['site', 'docs']) {
     if (targetSite === undefined) continue
     const target = fileFor(targetSite, url.pathname)
     if (!existsSync(target)) errors.push(`${site}/llms.txt: ${href} does not resolve (${relative(outDir, target)})`)
+  }
+}
+
+// Crawlers find each host's sitemap through that host's robots.txt: a Sitemap line on another
+// host does not count for it.
+for (const site of ['site', 'docs']) {
+  const robots = join(outDir, site, 'robots.txt')
+  if (!existsSync(robots)) {
+    errors.push(`${site}/robots.txt is missing`)
+    continue
+  }
+  const sitemaps = [...readFileSync(robots, 'utf8').matchAll(/^Sitemap: (\S+)$/gm)].map((m) => new URL(m[1]))
+  if (sitemaps.length === 0) errors.push(`${site}/robots.txt names no sitemap`)
+  for (const url of sitemaps) {
+    if (HOSTS[url.hostname] !== site) errors.push(`${site}/robots.txt: ${url} is not on this host`)
+    else if (!existsSync(fileFor(site, url.pathname))) errors.push(`${site}/robots.txt: ${url} does not resolve`)
   }
 }
 

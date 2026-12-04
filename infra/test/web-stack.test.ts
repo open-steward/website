@@ -85,9 +85,9 @@ describe('bucket', () => {
 describe('distribution', () => {
   const config = () => onlyResource('AWS::CloudFront::Distribution').properties.DistributionConfig
 
-  it('serves the apex, www and docs over HTTPS only, TLS 1.2 or later, IPv6 on', () => {
+  it('serves the apex, www and docs over HTTPS (HTTP redirects), TLS 1.2 or later, IPv6 on', () => {
     expect(config().Aliases).toEqual(['opensteward.dev', 'www.opensteward.dev', 'docs.opensteward.dev'])
-    expect(config().DefaultCacheBehavior.ViewerProtocolPolicy).toBe('https-only')
+    expect(config().DefaultCacheBehavior.ViewerProtocolPolicy).toBe('redirect-to-https')
     expect(config().ViewerCertificate).toMatchObject({
       MinimumProtocolVersion: 'TLSv1.2_2021',
       SslSupportMethod: 'sni-only',
