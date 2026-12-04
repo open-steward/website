@@ -10,7 +10,7 @@
     "build": "pnpm prepare:content && ASTRO_TELEMETRY_DISABLED=1 astro build"
   },
   "dependencies": {
-    "@astrojs/starlight": "~0.43.1",
+    "@astrojs/starlight": "~0.43.2",
     "@pagefind/default-ui": "^1.6.0",
     "@phosphor-icons/web": "2.1.2",
     "astro": "^7.4.13",
