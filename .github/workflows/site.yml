@@ -7,8 +7,8 @@
 #
 #   What changed  ->  Stack            infra/: its tests and typecheck
 #                 ->  Sites            unit tests, build, typecheck, built-HTML check; keeps out/
-#                       ->  Browser check (chromium, on Ubuntu), Browser check (webkit, on macOS),
-#                           in parallel
+#                       ->  Browser check (chromium), Browser check (webkit, in Playwright's
+#                           image), in parallel
 #   Build and check: passes when every job above passed or was skipped. It is the check the
 #   ruleset on main requires and the product sync waits for. Skipped jobs count as passed;
 #   a workflow-level `paths:` filter would instead leave the required check waiting forever.
@@ -172,14 +172,26 @@ jobs:
     name: Browser check
     needs: site
     if: needs.site.result == 'success' && !contains(github.event.pull_request.labels.*.name, 'skip-browser-check')
-    # WebKit runs on macOS, where Playwright's build needs no system packages. On Ubuntu it needs
-    # about 180 from apt, and the runner's mirror crawled at a package a second in 2 of 4 runs.
-    runs-on: ${{ matrix.browser == 'webkit' && 'macos-15' || 'ubuntu-24.04' }}
+    # Both run on Ubuntu. WebKit needs about 180 system packages there, so it runs inside
+    # Playwright's own image, which has them and the matching WebKit build installed. The
+    # alternatives failed: on the bare runner apt's mirror crawled at a package a second in 2 of
+    # 4 runs, and macOS runners, which need no packages, were short often enough that GitHub
+    # cancelled the job before it started. Chromium's headless shell needs nothing beyond the
+    # runner image, so it runs on the host (an empty container means none).
+    #
+    # The image's tag is the playwright version in package.json, pinned by digest; a test
+    # (scripts/test/browser-image.test.mjs) fails when the two part.
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.container }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit]
+        include:
+          - browser: chromium
+            container: ''
+          - browser: webkit
+            container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -195,7 +207,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Headless Chromium runs on the Ubuntu image's libraries, WebKit on macOS's: neither needs apt.
+      # Headless Chromium runs on the runner image's libraries, WebKit on its container's: neither
+      # needs apt. In the container the matching WebKit is already there, and this finds it.
       - name: Install ${{ matrix.browser }}
         timeout-minutes: 6
         env:
