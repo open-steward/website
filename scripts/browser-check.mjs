@@ -159,8 +159,8 @@ async function checkDecisionTree(page, label, name, viewport) {
   await walk(['yes'])
   await expectVerdict('yes', 'permitted')
   const cta = verdict.locator('a.btn.btn--primary')
-  if ((await cta.count()) !== 1 || (await cta.innerText()).trim() !== 'Get a free license at license.opensteward.dev') {
-    fail('the permitted verdict has no "Get a free license at license.opensteward.dev" button')
+  if ((await cta.count()) !== 1 || (await cta.innerText()).trim() !== 'Get a license') {
+    fail('the permitted verdict has no "Get a license" button')
   }
   await restart()
   await walk(['no', 'no', 'yes', 'no'])

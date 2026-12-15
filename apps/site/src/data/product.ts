@@ -91,8 +91,8 @@ export const LINKS = {
 
 export const SUPPORT_EMAIL = 'support@opensteward.dev'
 
-/** The free-license call to action, word for word. */
-export const LICENSE_CTA = 'Get a free license at license.opensteward.dev'
+/** The license call to action on every green button, word for word. */
+export const LICENSE_CTA = 'Get a license'
 
 /** The product commit the site is built from (product.json), for links into the repository. */
 const pin = JSON.parse(readFileSync(resolve(process.cwd(), '../../product.json'), 'utf8')) as {
