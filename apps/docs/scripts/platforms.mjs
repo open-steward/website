@@ -17,6 +17,10 @@ import { verticalLabel } from './sections.mjs'
  * The options this site passes to platforms-ui's renderPlatformsParts. Logos are hotlinked from
  * Brandfetch when there is a client ID (it appears in every logo URL, so it is not a secret, but
  * it is OpenSteward's and is not committed); without one, cards show initials.
+ *
+ * pageSize: the grid shows 60 cards and a "Show more" button. All 1,548 at once made the page
+ * slow on phones, and each card is a Brandfetch request against a limit shared by every visitor
+ * (2,400 per 5 minutes). Search and the filters still cover every platform.
  */
 export function catalogueOptions(clientId) {
   const id = clientId?.trim() ?? ''
@@ -25,6 +29,7 @@ export function catalogueOptions(clientId) {
     apiTagBase: '/unified-api/#tag/',
     guideHrefTemplate: '/integrate/{vertical}/{slug}/',
     showOverlay: false,
+    pageSize: 60,
     ...(id === '' ? { logoSource: 'none' } : { logoSource: 'cdn', brandfetchClientId: id }),
   }
 }

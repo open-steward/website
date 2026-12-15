@@ -10,6 +10,7 @@ describe('catalogueOptions', () => {
       apiTagBase: '/unified-api/#tag/',
       guideHrefTemplate: '/integrate/{vertical}/{slug}/',
       showOverlay: false,
+      pageSize: 60,
     })
   })
 
@@ -17,6 +18,7 @@ describe('catalogueOptions', () => {
     const options = catalogueOptions(id)
     expect(options.logoSource).toBe('none')
     expect('brandfetchClientId' in options).toBe(false)
+    expect(options.pageSize).toBe(60)
   })
 })
 
@@ -56,8 +58,10 @@ describe("the product's catalogue", () => {
     const parts = renderPlatformsParts(catalogueOptions('abc'))
     expect(parts.script).toContain('"/platforms/platforms.json"')
     expect(parts.script).toContain('"/integrate/{vertical}/{slug}/"')
-    expect(parts.script).toContain('fallback/404/icon')
+    expect(parts.script).toContain("'/w/56/h/56/fallback/404/icon?c='")
+    expect(parts.script).toContain('var PAGE_SIZE = 60')
     expect(parts.body).toContain('id="grid"')
+    expect(parts.body).toContain('id="more"')
     expect(parts.body).not.toContain('style=')
     expect(parts.hero.title).toBe('Every platform, one schema')
   })
