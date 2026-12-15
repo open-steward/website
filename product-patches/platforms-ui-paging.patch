@@ -1,0 +1,404 @@
+diff --git a/packages/platforms-ui/src/index.ts b/packages/platforms-ui/src/index.ts
+index 218a893..e18cb90 100644
+--- a/packages/platforms-ui/src/index.ts
++++ b/packages/platforms-ui/src/index.ts
+@@ -145,6 +145,15 @@ export interface PlatformsBodyOpts {
+    * own guide route.
+    */
+   guideHrefTemplate?: string
++  /**
++   * Cards per page. When set, the grid shows that many and a "Show more"
++   * button adds the next page; search, the filters and the deep link still
++   * cover every platform and start again from the first page. Every card is
++   * a logo request in the 'cdn' and 'local' modes, and the full catalogue is
++   * over 1,500 cards, so the public catalogue pages it. Unset (or not a
++   * positive whole number): every match at once.
++   */
++  pageSize?: number
+ }
+ 
+ const STYLES = `
+@@ -184,6 +193,8 @@ const STYLES = `
+     .providers-controls .segmented { flex-wrap: wrap; max-width: 100%; }
+ 
+     .providers-count { margin: var(--space-3) 0 var(--space-6); color: var(--fg-3); font-size: var(--text-sm); }
++    .providers-more { display: flex; width: fit-content; margin: var(--space-6) auto 0; }
++    .providers-more[hidden] { display: none; }
+ 
+     .providers-grid {
+       display: grid;
+@@ -318,6 +329,7 @@ function buildClientScript(
+   > &
+     Pick<PlatformsBodyOpts, 'configureBasePath' | 'brandfetchClientId'> & {
+       guideHrefTemplate: string
++      pageSize: number
+     },
+ ): string {
+   const {
+@@ -329,6 +341,7 @@ function buildClientScript(
+     guideHrefTemplate,
+     logoSource,
+     brandfetchClientId,
++    pageSize,
+   } = opts
+   return `
+     (async function () {
+@@ -341,6 +354,7 @@ function buildClientScript(
+       var BRANDFETCH_CLIENT_ID = ${JSON.stringify(brandfetchClientId ?? '')}
+       var CONFIGURE_BASE = ${JSON.stringify(configureBasePath ?? '')}
+       var GUIDE_TEMPLATE = ${JSON.stringify(guideHrefTemplate)}
++      var PAGE_SIZE = ${pageSize}
+ 
+       var VERTICAL_CLASS = {
+         accounting: 'vtile--accounting',
+@@ -359,6 +373,7 @@ function buildClientScript(
+       var grid = document.getElementById('grid')
+       var empty = document.getElementById('empty')
+       var countEl = document.getElementById('count')
++      var more = document.getElementById('more')
+       var q = document.getElementById('q')
+       var filters = document.getElementById('vertical-filters')
+       var statusFilters = document.getElementById('status-filters')
+@@ -382,6 +397,10 @@ function buildClientScript(
+ 
+       var verticals = Object.keys(data.counts || {}).sort()
+       var state = { q: '', vertical: null, status: null }
++      // Cards on screen. render() starts again from the first page; the
++      // "Show more" button appends the next one with showMore().
++      var matched = []
++      var shown = 0
+ 
+       filters.classList.remove('platforms-ui-pill-group')
+       filters.classList.add('segmented')
+@@ -565,11 +584,12 @@ function buildClientScript(
+           // icon is the square mark (logo is the wide wordmark, a thin strip
+           // in a 28px box). fallback/404 makes an unknown domain answer 404 so
+           // the <img> errors and the monogram fallback fires. Without it the
+-          // CDN answers 200 with a placeholder. No sizing segments:
+-          // .provider-card__logo img caps display at 28px, and letting
+-          // Brandfetch pick the format means brands with no SVG still resolve.
++          // CDN answers 200 with a placeholder. w/56/h/56 asks for twice the
++          // 28px box (.provider-card__logo img caps display there): without it
++          // every card downloads the stored size, 400px and up. No format
++          // segment: letting Brandfetch pick means brands with no SVG resolve.
+           logoHtml = logoImg(
+-            'https://cdn.brandfetch.io/' + encodeURIComponent(p.domain) + '/fallback/404/icon?c=' + encodeURIComponent(BRANDFETCH_CLIENT_ID),
++            'https://cdn.brandfetch.io/' + encodeURIComponent(p.domain) + '/w/56/h/56/fallback/404/icon?c=' + encodeURIComponent(BRANDFETCH_CLIENT_ID),
+             p, initials, tileClass, null
+           )
+         } else if (LOGO_SOURCE === 'local') {
+@@ -688,12 +708,33 @@ function buildClientScript(
+           b.setAttribute('aria-pressed', String(b.getAttribute('data-status') === (state.status || 'all')))
+         })
+ 
+-        var matched = data.platforms.filter(matches)
+-        countEl.textContent = 'Showing ' + matched.length + ' of ' + data.total + ' platforms'
+-        grid.innerHTML = matched.map(cardFor).join('')
++        matched = data.platforms.filter(matches)
++        shown = Math.min(matched.length, PAGE_SIZE || matched.length)
++        grid.innerHTML = matched.slice(0, shown).map(cardFor).join('')
+         applyBrandColours(grid)
+         empty.hidden = matched.length !== 0
++        showPaging()
++      }
++
++      // Appends the next page instead of rewriting the grid, so the cards
++      // already on screen keep their loaded logos.
++      function showMore() {
++        var next = matched.slice(shown, shown + PAGE_SIZE)
++        shown += next.length
++        grid.insertAdjacentHTML('beforeend', next.map(cardFor).join(''))
++        applyBrandColours(grid)
++        showPaging()
++      }
++
++      function showPaging() {
++        var rest = matched.length - shown
++        countEl.textContent = rest > 0
++          ? 'Showing ' + shown + ' of ' + matched.length + ' platforms'
++          : 'Showing ' + matched.length + ' of ' + data.total + ' platforms'
++        more.hidden = rest <= 0
++        more.textContent = 'Show ' + Math.min(rest, PAGE_SIZE) + ' more'
+       }
++      more.onclick = showMore
+ 
+       render()
+     })()
+@@ -757,6 +798,7 @@ const SECTION_INNER = `  <div class="providers-controls">
+   <div class="providers-count" id="count"></div>
+ 
+   <div class="providers-grid" id="grid"></div>
++  <button type="button" class="btn btn--secondary providers-more" id="more" hidden>Show more</button>
+   <div class="providers-empty" id="empty" hidden>
+     <i class="ph ph-binoculars" aria-hidden="true"></i>
+     <div>No providers match your search.</div>
+@@ -780,6 +822,9 @@ export function renderPlatformsParts(opts: PlatformsBodyOpts = {}): PlatformsPar
+   const guideHrefBase = opts.guideHrefBase?.replace(/\/$/, '')
+   const guideHrefTemplate =
+     opts.guideHrefTemplate ?? `${guideHrefBase ?? ''}/guides/integrate/{vertical}/{slug}.md`
++  // 0 means no paging. Only a positive whole number turns it on, and it goes
++  // into the script as a number literal.
++  const pageSize = Number.isInteger(opts.pageSize) && opts.pageSize! > 0 ? opts.pageSize! : 0
+ 
+   return {
+     styles: STYLES,
+@@ -794,6 +839,7 @@ export function renderPlatformsParts(opts: PlatformsBodyOpts = {}): PlatformsPar
+       guideHrefTemplate,
+       logoSource,
+       brandfetchClientId,
++      pageSize,
+     }),
+   }
+ }
+diff --git a/packages/platforms-ui/tests/card-logo-cdn.test.ts b/packages/platforms-ui/tests/card-logo-cdn.test.ts
+index 00bbfd2..30611d2 100644
+--- a/packages/platforms-ui/tests/card-logo-cdn.test.ts
++++ b/packages/platforms-ui/tests/card-logo-cdn.test.ts
+@@ -1,7 +1,9 @@
+ /**
+  * `cardFor` in `cdn` logo mode — the Brandfetch hotlink.
+  *
+- * The URL is `/<domain>/fallback/404/icon?c=<id>`:
++ * The URL is `/<domain>/w/56/h/56/fallback/404/icon?c=<id>`:
++ * - `w/56/h/56` asks for twice the 28px box. Without it Brandfetch sends its
++ *   stored size, 400px and up (one was 1,999px), for every card.
+  * - `icon` is Brandfetch's square mark. `logo` is the wide wordmark, which
+  *   shrinks to a thin strip in the 28px box.
+  * - `fallback/404` makes an unknown domain answer 404. The plain `/logo` and
+@@ -20,14 +22,14 @@ function srcs(html: string): string[] {
+ }
+ 
+ describe('provider card: cdn logos', () => {
+-  it('requests the square icon with a 404 for unknown domains', async () => {
++  it('requests the square icon at twice the 28px box, with a 404 for unknown domains', async () => {
+     const html = await renderGrid([stripe], { logoSource: 'cdn', brandfetchClientId: 'abc123' })
+-    expect(srcs(html)).toEqual(['https://cdn.brandfetch.io/stripe.com/fallback/404/icon?c=abc123'])
++    expect(srcs(html)).toEqual(['https://cdn.brandfetch.io/stripe.com/w/56/h/56/fallback/404/icon?c=abc123'])
+   })
+ 
+   it('URI-encodes the domain and the client id', async () => {
+     const html = await renderGrid([{ ...stripe, domain: 'a b.example' }], { logoSource: 'cdn', brandfetchClientId: 'x&y' })
+-    expect(srcs(html)).toEqual(['https://cdn.brandfetch.io/a%20b.example/fallback/404/icon?c=x%26y'])
++    expect(srcs(html)).toEqual(['https://cdn.brandfetch.io/a%20b.example/w/56/h/56/fallback/404/icon?c=x%26y'])
+   })
+ 
+   it('renders a monogram, not an image, without a client id or a domain', async () => {
+diff --git a/packages/platforms-ui/tests/helpers/catalogue-dom.ts b/packages/platforms-ui/tests/helpers/catalogue-dom.ts
+index 951968b..2edf212 100644
+--- a/packages/platforms-ui/tests/helpers/catalogue-dom.ts
++++ b/packages/platforms-ui/tests/helpers/catalogue-dom.ts
+@@ -105,6 +105,7 @@ export async function renderCatalogue(platforms: PlatformEntry[], opts: Platform
+     grid,
+     empty: inert(),
+     count: inert(),
++    more: inert(),
+     q: inert(),
+     'vertical-filters': inert(),
+     'status-filters': inert(),
+diff --git a/packages/platforms-ui/tests/helpers/render-grid.ts b/packages/platforms-ui/tests/helpers/render-grid.ts
+index 4250bdd..f4e0010 100644
+--- a/packages/platforms-ui/tests/helpers/render-grid.ts
++++ b/packages/platforms-ui/tests/helpers/render-grid.ts
+@@ -39,8 +39,11 @@ interface StubElement {
+ function stubElement() {
+   const attrs = new Map<string, string>()
+   const children: StubElement[] = []
++  const listeners: Record<string, Array<() => void>> = {}
+   return {
+     children,
++    listeners,
++    value: '',
+     innerHTML: '',
+     textContent: '',
+     hidden: false,
+@@ -60,7 +63,14 @@ function stubElement() {
+       attrs.delete(k)
+     },
+     classList: { add() {}, remove() {}, contains: () => false },
+-    addEventListener() {},
++    addEventListener(type: string, fn: () => void) {
++      ;(listeners[type] ??= []).push(fn)
++    },
++    // The "Show more" button appends the next page of cards.
++    insertAdjacentHTML(position: string, html: string) {
++      if (position !== 'beforeend') throw new Error(`insertAdjacentHTML(${position}) is not stubbed`)
++      this.innerHTML += html
++    },
+     appendChild(child: StubElement) {
+       children.push(child)
+     },
+@@ -93,6 +103,7 @@ export async function renderGrid(
+     grid,
+     empty: stubElement(),
+     count: stubElement(),
++    more: stubElement(),
+     q: stubElement(),
+     'vertical-filters': stubElement(),
+     'status-filters': stubElement(),
+@@ -146,6 +157,14 @@ export interface RenderedPage {
+   statusLabels(): string[]
+   /** Clicks the status pill whose `data-status` is `status`. */
+   clickStatus(status: string): void
++  /** The count line, e.g. `Showing 60 of 1548 platforms`. */
++  count(): string
++  /** The "Show more" button: whether it is hidden, and its text. */
++  more(): { hidden: boolean; text: string }
++  /** Clicks the "Show more" button. */
++  clickMore(): void
++  /** Types `text` into the search box, firing its input event. */
++  search(text: string): void
+ }
+ 
+ export async function renderPage(
+@@ -157,11 +176,15 @@ export async function renderPage(
+   const grid = stubElement()
+   const filters = stubElement()
+   const statusFilters = stubElement()
++  const countEl = stubElement()
++  const more = stubElement()
++  const q = stubElement()
+   const byId: Record<string, unknown> = {
+     grid,
+     empty: stubElement(),
+-    count: stubElement(),
+-    q: stubElement(),
++    count: countEl,
++    more,
++    q,
+     'vertical-filters': filters,
+     'status-filters': statusFilters,
+   }
+@@ -239,5 +262,15 @@ export async function renderPage(
+       if (!pill?.onclick) throw new Error(`no status pill for ${status}`)
+       pill.onclick()
+     },
++    count: () => countEl.textContent,
++    more: () => ({ hidden: more.hidden, text: more.textContent }),
++    clickMore() {
++      if (!more.onclick) throw new Error('the "Show more" button has no click handler')
++      more.onclick()
++    },
++    search(text: string) {
++      q.value = text
++      for (const fn of q.listeners.input ?? []) fn()
++    },
+   }
+ }
+diff --git a/packages/platforms-ui/tests/paging.test.ts b/packages/platforms-ui/tests/paging.test.ts
+new file mode 100644
+index 0000000..9105110
+--- /dev/null
++++ b/packages/platforms-ui/tests/paging.test.ts
+@@ -0,0 +1,99 @@
++/**
++ * Paging: with `pageSize`, the grid shows that many cards and a "Show more"
++ * button adds the next page. Every card is a logo request when logos are on,
++ * and the full catalogue is over 1,500 cards, so rendering them all at once
++ * makes the page slow on phones. Search, the vertical pills, the status pills
++ * and the deep link still cover every platform; any of them starts again from
++ * the first page. Without `pageSize` the grid shows every match, as before.
++ *
++ * Runs the real client script through `renderPage` in
++ * tests/helpers/render-grid.ts.
++ */
++import { describe, expect, it } from 'vitest'
++import { renderPage } from './helpers/render-grid.js'
++import { renderPlatformsParts, type PlatformEntry } from '../src/index.js'
++
++const platforms: PlatformEntry[] = [
++  { vertical: 'accounting', slug: 'xero', name: 'Xero', verification: 'verified' },
++  { vertical: 'accounting', slug: 'fortnox', name: 'Fortnox' },
++  { vertical: 'accounting', slug: 'visma', name: 'Visma' },
++  { vertical: 'crm', slug: 'nutshell', name: 'Nutshell', verification: 'verified' },
++  { vertical: 'crm', slug: 'pipedrive', name: 'Pipedrive' },
++]
++
++describe('paging', () => {
++  it('shows every match, with no button, when no page size is set', async () => {
++    const page = await renderPage(platforms)
++    expect(page.shown()).toEqual(['Xero', 'Fortnox', 'Visma', 'Nutshell', 'Pipedrive'])
++    expect(page.count()).toBe('Showing 5 of 5 platforms')
++    expect(page.more().hidden).toBe(true)
++  })
++
++  it('shows the first page and a button for the next one', async () => {
++    const page = await renderPage(platforms, { pageSize: 2 })
++    expect(page.shown()).toEqual(['Xero', 'Fortnox'])
++    expect(page.count()).toBe('Showing 2 of 5 platforms')
++    expect(page.more()).toEqual({ hidden: false, text: 'Show 2 more' })
++  })
++
++  it('adds a page per click, and hides the button once everything is shown', async () => {
++    const page = await renderPage(platforms, { pageSize: 2 })
++    page.clickMore()
++    expect(page.shown()).toEqual(['Xero', 'Fortnox', 'Visma', 'Nutshell'])
++    expect(page.more()).toEqual({ hidden: false, text: 'Show 1 more' })
++    page.clickMore()
++    expect(page.shown()).toEqual(['Xero', 'Fortnox', 'Visma', 'Nutshell', 'Pipedrive'])
++    expect(page.count()).toBe('Showing 5 of 5 platforms')
++    expect(page.more().hidden).toBe(true)
++  })
++
++  it('counts against the whole catalogue when every match fits on one page', async () => {
++    const page = await renderPage(platforms, { pageSize: 2 })
++    page.click('crm')
++    expect(page.shown()).toEqual(['Nutshell', 'Pipedrive'])
++    expect(page.count()).toBe('Showing 2 of 5 platforms')
++    expect(page.more().hidden).toBe(true)
++  })
++
++  it('searches every platform, not only the page on screen', async () => {
++    const page = await renderPage(platforms, { pageSize: 2 })
++    page.search('pipe')
++    expect(page.shown()).toEqual(['Pipedrive'])
++  })
++
++  it('starts again from the first page when a filter changes', async () => {
++    const page = await renderPage(platforms, { pageSize: 2 })
++    page.clickMore()
++    page.click('accounting')
++    expect(page.shown()).toEqual(['Xero', 'Fortnox'])
++    expect(page.more()).toEqual({ hidden: false, text: 'Show 1 more' })
++    page.clickMore()
++    page.clickStatus('verified')
++    expect(page.shown()).toEqual(['Xero'])
++    page.clickStatus('verified')
++    page.search('')
++    expect(page.shown()).toEqual(['Xero', 'Fortnox'])
++  })
++
++  it('starts again from the first page when the deep link changes', async () => {
++    const page = await renderPage(platforms, { pageSize: 2 }, { hash: '' })
++    page.clickMore()
++    page.setHash('#vertical=accounting')
++    expect(page.shown()).toEqual(['Xero', 'Fortnox'])
++  })
++
++  it('puts a hidden secondary button after the grid, styled without inline styles', () => {
++    const { body, styles } = renderPlatformsParts()
++    const button = '<button type="button" class="btn btn--secondary providers-more" id="more" hidden>Show more</button>'
++    expect(body).toContain(button)
++    expect(body.indexOf(button)).toBeGreaterThan(body.indexOf('id="grid"'))
++    expect(styles).toMatch(/\.providers-more\[hidden\]\s*\{\s*display:\s*none;\s*\}/)
++  })
++
++  it('ignores a page size that is not a positive whole number', async () => {
++    for (const pageSize of [0, -3, 1.5, Number.NaN]) {
++      const page = await renderPage(platforms, { pageSize })
++      expect(page.shown()).toHaveLength(5)
++    }
++  })
++})
+diff --git a/packages/platforms-ui/tests/parts.test.ts b/packages/platforms-ui/tests/parts.test.ts
+index eac14f3..b99c9aa 100644
+--- a/packages/platforms-ui/tests/parts.test.ts
++++ b/packages/platforms-ui/tests/parts.test.ts
+@@ -47,7 +47,7 @@ describe('renderPlatformsParts', () => {
+ 
+   it('carries every element id the script looks up', () => {
+     const { body, script } = renderPlatformsParts()
+-    for (const id of ['grid', 'empty', 'count', 'q', 'vertical-filters', 'status-filters']) {
++    for (const id of ['grid', 'empty', 'count', 'more', 'q', 'vertical-filters', 'status-filters']) {
+       expect(script).toContain(`getElementById('${id}')`)
+       expect(body).toContain(`id="${id}"`)
+     }

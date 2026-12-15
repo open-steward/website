@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, webkit } from 'playwright'
+import { catalogueOptions } from '../apps/docs/scripts/platforms.mjs'
 import { harmlessPageError } from './lib/page-errors.mjs'
 
 const PORT = 4400 + Math.floor(Math.random() * 400)
@@ -192,6 +193,8 @@ async function checkDecisionTree(page, label, name, viewport) {
 // stubbed, half as a 1x1 PNG and half as a 404, so the fallback to initials is exercised too.
 const BRANDFETCH = 'https://cdn.brandfetch.io'
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+// The catalogue shows this many cards, then a "Show more" button for the next page.
+const PAGE_SIZE = catalogueOptions('').pageSize
 const stubBrandfetch = (route) => {
   const domain = new URL(route.request().url()).pathname.split('/')[1] ?? ''
   return domain.length % 2 === 0
@@ -209,7 +212,27 @@ async function checkPlatforms(page, label, name, viewport, logoRequests) {
     fail('the catalogue drew no cards')
     return
   }
-  if ((await cards.count()) !== data.total) fail(`${await cards.count()} cards, expected ${data.total}`)
+  // One page of cards at a time: a view with more matches than a page holds shows the first page,
+  // a "Show more" button and a count line saying how many of how many; one that fits shows all.
+  const more = page.locator('#more')
+  const expectPage = async (matches, what) => {
+    const want = Math.min(matches, PAGE_SIZE)
+    const drawn = await page
+      .waitForFunction((n) => document.querySelectorAll('#grid .provider-card').length === n, want, { polling: 100, timeout: 30_000 })
+      .then(() => true, () => false)
+    if (!drawn) return fail(`${what}: ${await cards.count()} cards, expected ${want} of ${matches}`)
+    const line = (await page.locator('#count').innerText()).trim()
+    if (matches > PAGE_SIZE) {
+      if (!(await more.isVisible())) fail(`${what}: ${matches} matches but no "Show more" button`)
+      if (line !== `Showing ${PAGE_SIZE} of ${matches} platforms`) fail(`${what}: the count line says "${line}"`)
+    } else if (await more.isVisible()) fail(`${what}: a "Show more" button with every match on screen`)
+  }
+  await expectPage(data.total, 'All')
+  // Before anything is clicked, the page asks Brandfetch for no more logos than one page holds,
+  // each at twice the 28px box (without a size, Brandfetch sends 400px and up).
+  if (logoRequests.length > PAGE_SIZE) fail(`${logoRequests.length} logo requests for a page of ${PAGE_SIZE} cards`)
+  const unsized = logoRequests.filter((url) => !new URL(url).pathname.includes('/w/56/h/56/'))
+  if (unsized.length > 0) fail(`${unsized.length} logo requests without /w/56/h/56/, e.g. ${new URL(unsized[0]).pathname}`)
   if ((await page.locator('details.platform-list li').count()) !== data.total) fail('the list under the grid does not hold every platform')
   if ((await page.locator('#verification').count()) !== 1) fail('no #verification section')
   // The page's heading is on screen when it opens (a stray design-system rule once pushed it a
@@ -250,7 +273,19 @@ async function checkPlatforms(page, label, name, viewport, logoRequests) {
   if (where < 0 || where > 600) fail(`opening /platforms/#verification leaves its heading at ${Math.round(where)}px`)
   await jump.close()
 
-  // Search, the vertical deep link, and the links on a card.
+  // "Show more" adds the next page under the first.
+  if (data.total > PAGE_SIZE) {
+    const first = await cards.first().innerText()
+    await more.click()
+    const next = Math.min(data.total, 2 * PAGE_SIZE)
+    const grown = await page
+      .waitForFunction((n) => document.querySelectorAll('#grid .provider-card').length === n, next, { polling: 100, timeout: 30_000 })
+      .then(() => true, () => false)
+    if (!grown) fail(`"Show more" left ${await cards.count()} cards, expected ${next}`)
+    if ((await cards.first().innerText()) !== first) fail('"Show more" replaced the first page instead of adding to it')
+  }
+
+  // Search, the vertical deep link, and the links on a card. Each starts again from the first page.
   await page.locator('#q').fill('stripe')
   const found = await cards.count()
   if (found === 0 || found >= data.total) fail(`searching "stripe" left ${found} cards`)
@@ -259,7 +294,7 @@ async function checkPlatforms(page, label, name, viewport, logoRequests) {
   await page.locator('#q').fill('')
   await page.evaluate(() => (location.hash = 'vertical=crm'))
   await page.waitForFunction(() => document.querySelector('[data-vertical="crm"]')?.getAttribute('aria-pressed') === 'true', null, { polling: 100, timeout: 30_000 }).catch(() => fail('#vertical=crm did not select the CRM pill'))
-  if ((await cards.count()) !== data.counts.crm) fail(`#vertical=crm shows ${await cards.count()} cards, expected ${data.counts.crm}`)
+  await expectPage(data.counts.crm, '#vertical=crm')
   const api = await page.locator('#grid a', { hasText: /^API$/ }).first().getAttribute('href')
   if (api !== '/unified-api/#tag/CRM') fail(`a CRM card's API link is ${api}`)
   await page.evaluate(() => (location.hash = ''))
@@ -267,10 +302,6 @@ async function checkPlatforms(page, label, name, viewport, logoRequests) {
   // The status filters (Verified, Unsupported, ...): each pill shows as many cards as its count
   // says, Unsupported matches the data, a status combines with a vertical, and a second click
   // clears it. Read from the page, so the product can rename a tier without breaking this.
-  const shown = (n) =>
-    page
-      .waitForFunction((want) => document.querySelectorAll('#grid .provider-card').length === want, n, { polling: 100, timeout: 30_000 })
-      .then(() => true, () => false)
   const pills = await page.locator('#status-filters [data-status]:not([data-status="all"])').evaluateAll((all) =>
     all.map((b) => ({ key: b.dataset.status, label: b.textContent.trim(), n: Number(b.textContent.match(/(\d[\d,]*)\s*$/)?.[1].replace(/,/g, '')) })),
   )
@@ -281,19 +312,22 @@ async function checkPlatforms(page, label, name, viewport, logoRequests) {
   } else {
     for (const pill of pills) {
       await statusPill(pill.key).click()
-      if (!(await shown(pill.n))) fail(`"${pill.label}" shows ${await cards.count()} cards`)
+      await expectPage(pill.n, `"${pill.label}"`)
       if (pill.key === 'unsupported' && pill.n !== unsupported) fail(`"${pill.label}" counts ${pill.n}, the data has ${unsupported}`)
     }
     if ((await statusPill('unsupported').getAttribute('aria-pressed')) !== 'true') await statusPill('unsupported').click()
     await page.locator('[data-vertical="crm"]').click()
     const both = data.platforms.filter((p) => p.unsupported && p.vertical === 'crm').length
-    if (!(await shown(both))) fail(`CRM and Unsupported show ${await cards.count()} cards, expected ${both}`)
+    await expectPage(both, 'CRM and Unsupported')
     await page.locator('[data-vertical="crm"]').click()
     await statusPill('unsupported').click()
-    if (!(await shown(data.total))) fail('clicking a pressed status filter does not clear it')
+    await expectPage(data.total, 'clearing the status filter')
   }
 
-  const guide = await page.locator('#grid a', { hasText: /^Guide$/ }).first().getAttribute('href')
+  // A card's Guide link answers. The first page may hold no platform with a guide, so search for one.
+  const withGuide = data.platforms.find((p) => p.has_guide)
+  await page.locator('#q').fill(withGuide.slug)
+  const guide = await page.locator('#grid a', { hasText: /^Guide$/ }).first().getAttribute('href', { timeout: 10_000 })
   const status = guide && (await page.evaluate(async (href) => (await fetch(href)).status, guide))
   if (status !== 200) fail(`a card's Guide link ${guide} answers ${status}`)
 }
