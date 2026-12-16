@@ -9,7 +9,9 @@
 //      all come from the site itself (no third parties, no tracking).
 //   3. Every link and asset between and inside the two sites resolves to a file in the build.
 //      Links to a #fragment that no element has are reported too: as errors on the marketing
-//      site, as warnings in the product docs (they come from the product repository).
+//      site, as warnings in the product docs (they come from the product repository). The
+//      Platforms catalogue's filter links (#vertical=<slug>, #status=<key>) must name a vertical
+//      or status it has instead (lib/catalogue-links.mjs).
 //   4. The Markdown copies for agents: every page's <link rel="alternate"> and every link in
 //      the two llms.txt files on these hosts resolves.
 //   5. Each host has a robots.txt that names its own sitemap, and the sitemap is in the build.
@@ -19,6 +21,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, posix, relative } from 'node:path'
 import { Parser } from 'htmlparser2'
+import { filterLinkProblem } from './lib/catalogue-links.mjs'
 import { contentTypeFor } from './lib/headers.mjs'
 
 const outDir = process.argv[2] ?? 'out'
@@ -97,6 +100,11 @@ function parse(file) {
 }
 
 /** The file a URL path resolves to on one of the two sites, as the viewer-request function does. */
+// The Platforms catalogue's page and its data, read once when a filter link needs it.
+const CATALOGUE_PAGE = join('docs', 'platforms', 'index.html')
+let catalogue
+const catalogueData = () => (catalogue ??= JSON.parse(readFileSync(join(outDir, 'docs', 'platforms', 'platforms.json'), 'utf8')))
+
 function fileFor(site, pathname) {
   if (pathname.startsWith('/_astro/')) return join(outDir, pathname)
   let path = decodeURIComponent(pathname)
@@ -145,10 +153,11 @@ function check(file, site) {
     }
     if (url.hash && url.hash !== '#' && target.endsWith('.html')) {
       const id = decodeURIComponent(url.hash.slice(1))
-      if (!parse(target).ids.has(id)) {
-        const message = `${where}: ${ref.url} has no element with id "${id}"`
-        ;(site === 'site' ? errors : warnings).push(message)
-      }
+      const filter = relative(outDir, target) === CATALOGUE_PAGE ? filterLinkProblem(id, catalogueData()) : undefined
+      const report = (message) => (site === 'site' ? errors : warnings).push(`${where}: ${ref.url}${message}`)
+      if (filter !== undefined) {
+        if (filter) report(`: ${filter}`)
+      } else if (!parse(target).ids.has(id)) report(` has no element with id "${id}"`)
     }
   }
 }

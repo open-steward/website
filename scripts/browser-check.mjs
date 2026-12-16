@@ -263,15 +263,32 @@ async function checkPlatforms(page, label, name, viewport, logoRequests) {
   })
   if (listHeading !== 'all-platforms') fail(`the list's nearest heading is #${listHeading}, not #all-platforms`)
 
-  // A link to #verification lands on it, although the cards are drawn (and push it down) after
-  // the browser has jumped there.
-  const jump = await page.context().newPage()
-  await jump.goto(`${DOCS}/platforms/#verification`, { waitUntil: 'networkidle' })
-  await jump.locator('#grid .provider-card').first().waitFor({ timeout: 10_000 }).catch(() => {})
-  await jump.waitForTimeout(500)
-  const where = await jump.evaluate(() => document.getElementById('verification').getBoundingClientRect().top)
-  if (where < 0 || where > 600) fail(`opening /platforms/#verification leaves its heading at ${Math.round(where)}px`)
-  await jump.close()
+  // The verified view. A link to #status=verified (the home page's) opens at the top, search box on
+  // screen, with only the verified cards. A link to #verification (the product README's, docs
+  // search) starts on the same filter and stays on that heading, although the cards are drawn
+  // above it after the browser has jumped there: those few cards, not a page of all of them,
+  // which once left the search 13,500px up on a phone.
+  const verified = data.platforms.filter((p) => p.verification === 'verified').length
+  for (const [hash, id] of [['#status=verified', 'q'], ['#verification', 'verification']]) {
+    const jump = await page.context().newPage()
+    await jump.goto(`${DOCS}/platforms/${hash}`, { waitUntil: 'networkidle' })
+    await jump.locator('#grid .provider-card').first().waitFor({ timeout: 10_000 }).catch(() => {})
+    await jump.waitForTimeout(500)
+    const seen = await jump.evaluate(
+      (at) => ({
+        cards: document.querySelectorAll('#grid .provider-card').length,
+        pressed: document.querySelector('#status-filters [aria-pressed="true"]')?.getAttribute('data-status'),
+        top: document.getElementById(at).getBoundingClientRect().top,
+        hash: location.hash,
+      }),
+      id,
+    )
+    const opening = `opening /platforms/${hash}`
+    if (seen.pressed !== 'verified' || seen.cards !== verified) fail(`${opening} shows ${seen.cards} cards under "${seen.pressed}", not the ${verified} verified`)
+    if (seen.top < 0 || seen.top > Math.min(600, viewport.height - 40)) fail(`${opening} leaves #${id} at ${Math.round(seen.top)}px`)
+    if (seen.hash !== hash) fail(`${opening} ends at ${seen.hash}`)
+    await jump.close()
+  }
 
   // "Show more" adds the next page under the first.
   if (data.total > PAGE_SIZE) {
@@ -385,6 +402,9 @@ async function visit(browserType, viewport, spec) {
     await page.evaluate((t) => (t ? document.documentElement.setAttribute('data-theme', t) : document.documentElement.removeAttribute('data-theme')), theme)
   }
   if (spec.name === 'site-home') {
+    // "The platform catalog says which is which" opens the catalogue on its Verified filter.
+    const toVerified = await page.locator('a[href$="/platforms/#status=verified"]').count()
+    if (toVerified !== 1) note(label, spec.name, `${toVerified} links to the catalogue's Verified view, expected 1`)
     const before = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
     await page.locator('[data-theme-toggle]:visible').first().click()
     const after = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
