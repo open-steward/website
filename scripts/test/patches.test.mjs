@@ -2,8 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyPatches } from '../lib/patches.mjs'
+
+// These tests run git in real temporary repositories: well under a second normally, but a slow
+// GitHub runner once made them take 9 s and fail vitest's 5 s limit (sync PR #25, 2026-12-16).
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
 
 // A real git checkout and real patches: applyPatches is a thin layer over `git apply`.
 let dir
