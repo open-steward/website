@@ -84,7 +84,8 @@ const features = [
       <pre><code>git clone https://github.com/open-steward/opensteward.git
 cd opensteward
 ./scripts/generate-secrets.sh &gt; .env &amp;&amp; chmod 600 .env
-docker compose up --build</code></pre>
+docker compose pull
+docker compose up -d</code></pre>
       <button type="button" class="code-copy__btn" data-copy><Icon name="copy" /><span data-copy-label>Copy</span></button>
     </div>
     <p class="install__caption">
