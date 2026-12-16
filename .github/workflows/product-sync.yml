@@ -1,8 +1,9 @@
-# Keeps the docs in step with the product. Every hour, scripts/product-sync.mjs takes one step:
-# when the product's main has moved past product.json's pin, in files the site reads, it opens
-# (or updates) one pull request that moves the pin and approves its checks, which GitHub holds
-# for approval on a PR this token opens; once Site's "Build and check" passes, it merges the PR
-# and starts Site on main, which deploys. A sync that changes
+# Keeps the docs in step with the product. Every hour (GitHub starts it only a few times a day),
+# scripts/product-sync.mjs takes the next step: when the product's main has moved past
+# product.json's pin, in files the site reads, it opens (or updates) one pull request that moves
+# the pin and approves its checks, which GitHub holds for approval on a PR this token opens. It
+# then waits for them in the same run: once Site's "Build and check" passes, it merges the PR and
+# starts Site on main, which deploys. A sync that changes
 # more than the product's docs text (its code or styles) waits for a person to merge it instead.
 # README: "Staying in sync with the product".
 #
@@ -32,7 +33,7 @@ jobs:
     name: Sync the docs to the product
     if: vars.PRODUCT_SYNC == 'on' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30 # the run waits up to 20 minutes for the sync PR's checks (WAIT_MINUTES)
     permissions:
       contents: write # the branch's one commit, and the merge (main's ruleset still applies)
       pull-requests: write # the PR and its comments
