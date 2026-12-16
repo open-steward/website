@@ -418,6 +418,26 @@ async function visit(browserType, viewport, spec) {
     if ((await page.locator('#getting-in-touch').count()) !== 1) note(label, spec.name, 'no #getting-in-touch heading')
     if (viewport.width > 800) await checkDecisionTree(page, label, spec.name, viewport)
   }
+  if (spec.name.startsWith('docs-') && !spec.status) {
+    // The header lock-up is two links: the mark and "OpenSteward" go to the main site, "Docs" to
+    // the docs home. Each is a target of at least 24 by 24 px (WCAG 2.5.8).
+    for (const [name, href, inside] of [
+      ['OpenSteward home', 'https://opensteward.dev/', '.wordmark'],
+      ['Docs home', '/', '.docs-label'],
+    ]) {
+      const link = page.locator('header.header').getByRole('link', { name, exact: true })
+      if ((await link.count()) !== 1) {
+        note(label, spec.name, `the header has ${await link.count()} "${name}" links, expected 1`)
+        continue
+      }
+      if ((await link.getAttribute('href')) !== href) note(label, spec.name, `"${name}" goes to ${await link.getAttribute('href')}, expected ${href}`)
+      if (!(await link.evaluate((a, selector) => a.matches(selector) || a.querySelector(selector) !== null, inside))) {
+        note(label, spec.name, `"${name}" does not hold ${inside}`)
+      }
+      const box = await link.boundingBox()
+      if (!box || box.width < 24 || box.height < 24) note(label, spec.name, `"${name}" is ${box ? `${box.width}x${box.height}` : 'not'} drawn, under 24x24`)
+    }
+  }
   if (spec.name === 'docs-platforms') await checkPlatforms(page, label, spec.name, viewport, logoRequests)
   if (spec.name === 'docs-home' && viewport.width > 800) {
     await page.locator('button[data-open-modal]').click()
