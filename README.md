@@ -231,7 +231,8 @@ point those links at this site's pages, as full URLs, and change nothing else
 ## Staying in sync with the product
 
 ```
-every hour, from main: product-sync.yml runs scripts/product-sync.mjs, which takes one step
+every hour, from main: product-sync.yml runs scripts/product-sync.mjs, which takes the next step
+and, once it has let the PR's checks run, waits for them and takes the steps after (20 minutes at most)
   product main = product.json's pin, or nothing the site reads changed   -> nothing to do
   no sync PR yet, or the product or main moved since                      -> build the branch
       product-sync: one commit on main moving the pin (minus the patches the product now
@@ -248,8 +249,12 @@ every hour, from main: product-sync.yml runs scripts/product-sync.mjs, which tak
 
 "Nothing the site reads" means no change under `product.json`'s `paths`: a dependency bump in the
 product opens no PR and deploys nothing. The PR lists the product commits and the changed docs
-files. A product change is live within one to two hours: one run opens the PR, the next merges
-it. `scripts/product-sync.mjs --dry-run` prints what a run would do without doing it.
+files. One run opens the PR, approves its checks, waits for them (3 to 5 minutes) and merges it,
+so a product change is live after the next run. GitHub starts this hourly schedule only a few
+times a day (every 6 to 18 hours in December 2026); to publish sooner, start a run yourself:
+`gh workflow run product-sync.yml --repo open-steward/website --ref main`. If the checks take
+longer than 20 minutes, the run stops and a later run merges them.
+`scripts/product-sync.mjs --dry-run` prints what a run would do without doing it.
 
 **No stored credential.** The sync job uses its own `GITHUB_TOKEN`, which GitHub creates for the
 job and revokes when it ends: there is no key, App or personal token to leak. The job runs only on
@@ -290,7 +295,7 @@ comments once and assigns `SYNC_ASSIGNEE`: read it and merge it yourself, with a
 close it to skip that product commit.
 
 **What the guards cannot check: the pin is the payload.** Text that reaches the product's `main`
-is published on both hosts within one to two hours. So anyone who can merge to
+is published on both hosts by the next sync run, within a day. So anyone who can merge to
 `open-steward/opensteward` main can publish text here, and the protection on that branch protects
 this site too. The deploy role keeps the reach to this site's bucket and distribution.
 
@@ -298,8 +303,9 @@ this site too. The deploy role keeps the reach to this site's bucket and distrib
 to resume). GitHub also pauses scheduled workflows in a public repository after 60 days without a
 commit; every sync merge counts. After a quiet stretch, the Actions tab shows "Enable workflow".
 
-**Cost:** nothing on GitHub (Actions minutes are free in a public repository; a run takes well
-under a minute, the branch's "Build and check" about as long as on any PR). On AWS, a sync that
+**Cost:** nothing on GitHub (Actions minutes are free in a public repository; a run with nothing
+to do takes seconds, one that syncs waits for its checks, 5 to 10 minutes, and the branch's
+"Build and check" takes about as long as on any PR). On AWS, a sync that
 changes the docs costs one deploy: about 720 PUT requests and one invalidation path, under half a
 cent.
 
@@ -317,9 +323,8 @@ gh workflow run product-sync.yml --repo open-steward/website --ref main
 gh run watch --repo open-steward/website
 ```
 
-If the pin is already the product's main, the run says so and stops. Otherwise it opens the PR
-and approves its checks; the next hourly run merges it (or run the workflow again once the check
-has passed), and the deploy follows.
+If the pin is already the product's main, the run says so and stops. Otherwise it opens the PR,
+approves its checks, waits for them and merges it, and the deploy follows.
 
 ## Deploying
 

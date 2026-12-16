@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { checksState, decide, mergeProblem, needsReview, ownSiteRun, prBody, prChecks, siteChanged } from '../lib/product-sync.mjs'
+import { checksState, decide, mergeProblem, needsReview, ownSiteRun, prBody, prChecks, siteChanged, WAIT_MINUTES, waitForChecks } from '../lib/product-sync.mjs'
 
 const A = 'a'.repeat(40)
 const B = 'b'.repeat(40)
@@ -110,6 +111,39 @@ describe('decide', () => {
     expect(stale.kind).toBe('notify')
     expect(stale.marker).toBe('stale')
     expect(run({ pr: pr({ createdAt: NOW - 25 * HOUR, notes: ['stale'] }) })).toEqual({ kind: 'none' })
+  })
+})
+
+describe('waitForChecks', () => {
+  const wait = (kind, over = {}) => waitForChecks({ decision: { kind }, pr: pr(), started: false, ...over })
+
+  it('waits for the checks it just let run, so the same run merges them', () => {
+    expect(wait('update', { started: true })).toBe(true)
+    expect(wait('approve', { started: true })).toBe(true)
+  })
+
+  it('stops when it could not start the checks (refused, or GitHub made no run yet)', () => {
+    expect(wait('update')).toBe(false)
+    expect(wait('approve')).toBe(false)
+  })
+
+  it('keeps waiting while the checks run', () => {
+    expect(wait('none', { pr: pr({ checks: 'pending' }) })).toBe(true)
+  })
+
+  it('stops once there is nothing left to wait for', () => {
+    expect(wait('merge')).toBe(false)
+    expect(wait('close')).toBe(false)
+    expect(wait('notify')).toBe(false)
+    expect(wait('none', { pr: null })).toBe(false)
+    expect(wait('none', { pr: pr({ checks: 'success' }) })).toBe(false)
+    expect(wait('none', { pr: pr({ checks: 'held' }) })).toBe(false)
+  })
+
+  it('gives the job time to finish its wait (the workflow timeout is longer)', () => {
+    const workflow = readFileSync(new URL('../../.github/workflows/product-sync.yml', import.meta.url), 'utf8')
+    const timeout = Number(workflow.match(/timeout-minutes: (\d+)/)?.[1])
+    expect(timeout).toBeGreaterThanOrEqual(WAIT_MINUTES + 5)
   })
 })
 

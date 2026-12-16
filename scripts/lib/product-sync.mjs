@@ -137,6 +137,24 @@ export function decide({ pinned, latest, mainSha, pr, skipped = null, changesSit
 }
 
 /**
+ * How long one run waits for the sync PR's checks it let run (they take 3 to 5 minutes) before
+ * leaving the merge to the next run. product-sync.yml's job timeout is longer.
+ */
+export const WAIT_MINUTES = 20
+
+/**
+ * Whether the run looks again after its step, so that one run opens, checks and merges a sync
+ * (GitHub starts the hourly schedule only a few times a day): after it let the checks run
+ * (`started`: approved them, or found them running), or while they run.
+ *
+ * @param {{ decision: { kind: string }, pr: null | { checks: string }, started: boolean }} step
+ */
+export function waitForChecks({ decision, pr, started }) {
+  if (decision.kind === 'update' || decision.kind === 'approve') return started
+  return decision.kind === 'none' && pr?.checks === 'pending'
+}
+
+/**
  * The sync PR's own site.yml run among a commit's pull_request runs (newest first): from this
  * repository's sync branch. A fork's PR can carry the same commit; its run is not the sync's,
  * and the sync must never approve it.
