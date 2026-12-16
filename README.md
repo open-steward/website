@@ -58,7 +58,9 @@ _astro/...    both builds' content-hashed CSS, JS, fonts and images, shared by b
   hotlinked from Brandfetch when `BRANDFETCH_CLIENT_ID` is set, and are initials otherwise. Under
   the cards are the platform table's Verification section and every platform as a plain list, for
   the docs search and for readers without JavaScript. The table itself is the page's Markdown
-  copy, `/platforms.md`.
+  copy, `/platforms.md`. The home page links to `/platforms/#status=verified`, the catalogue on its
+  Verified filter; a link to `#verification` starts on that filter too
+  (`apps/docs/src/scripts/verification-link.ts`), so only the verified cards are drawn above it.
 - `product.json`: the product commit the docs and the design system come from.
   `scripts/fetch-product.mjs` fetches exactly that commit into `.product/` (git-ignored), then
   applies `product-patches/*.patch` (see "Newer docs").
@@ -212,8 +214,10 @@ every label against what is painted behind it, and a label below 4.5:1 (WCAG AA)
 build, naming the diagram, the label and both colours. A colour the product's diagram sets badly
 is fixed in the product; the rest is `apps/docs/scripts/mermaid.mjs`.
 
-`product-patches/` (absent when there are none, as now) holds fixes to the product's files that
-this site applies on top of the pinned commit until the product carries them. Each file applies
+`product-patches/` (absent when there are none) holds fixes to the product's files that
+this site applies on top of the pinned commit until the product carries them. Today it holds
+`platforms-ui-status-link.patch`: the catalogue's `#status=<key>` link, as `#vertical=` is for a
+vertical, with its tests in the product's suite. Each file applies
 to the product repository with `git apply`. Once the product carries a patch,
 the fetch reports it and the product sync deletes it in its pull request. A patch that neither
 applies nor is already there stops the fetch: redo it against the new commit.

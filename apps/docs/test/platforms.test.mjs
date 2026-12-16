@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { STATUSES } from '../../../scripts/lib/catalogue-links.mjs'
 import { catalogueOptions, platformList, platformsMarkdown, verificationHtml } from '../scripts/platforms.mjs'
 
 describe('catalogueOptions', () => {
@@ -64,6 +65,13 @@ describe("the product's catalogue", () => {
     expect(parts.body).toContain('id="more"')
     expect(parts.body).not.toContain('style=')
     expect(parts.hero.title).toBe('Every platform, one schema')
+  })
+
+  it('opens on a #status= link, with the statuses the built-HTML check knows', async () => {
+    const { renderPlatformsParts } = await import('../../../.product/packages/platforms-ui/src/index.ts')
+    const { script } = renderPlatformsParts(catalogueOptions('abc'))
+    expect(script).toContain('/^#status=(.*)$/')
+    expect([...script.matchAll(/\{ key: '([\w-]+)', label: '/g)].map((m) => m[1])).toEqual(STATUSES)
   })
 })
 
