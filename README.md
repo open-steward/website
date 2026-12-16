@@ -50,6 +50,8 @@ _astro/...    both builds' content-hashed CSS, JS, fonts and images, shared by b
 - `apps/docs/`: docs.opensteward.dev. `apps/docs/scripts/sync.mjs` turns the product's Markdown
   into Starlight pages: titles, link rewriting (pages, images, downloads, and GitHub at the pinned
   commit for files outside `docs/`), and Mermaid diagrams rendered to SVG at build time.
+  In the header, the mark and wordmark link to opensteward.dev and "Docs" to the docs home
+  (`apps/docs/src/components/SiteTitle.astro`).
   `apps/docs/src/pages/unified-api/` and `operator-api/` are the two Swagger UI pages
   (`apps/docs/src/components/ApiReference.astro`), as on the product's docs-server.
   `apps/docs/src/pages/platforms/` is the product's platform catalogue, also as on docs-server:
