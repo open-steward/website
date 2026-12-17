@@ -336,6 +336,11 @@ async function checkPlatforms(page, label, name, viewport, logoRequests) {
     await page.locator('[data-vertical="crm"]').click()
     const both = data.platforms.filter((p) => p.unsupported && p.vertical === 'crm').length
     await expectPage(both, 'CRM and Unsupported')
+    // Each row counts within the other's choice, so both pills now count the cards shown.
+    for (const [name, pill] of [['CRM', page.locator('[data-vertical="crm"]')], ['Unsupported', statusPill('unsupported')]]) {
+      const n = Number((await pill.textContent()).match(/(\d[\d,]*)\s*$/)?.[1].replace(/,/g, ''))
+      if (n !== both) fail(`with CRM and Unsupported picked, the ${name} pill counts ${n}, expected ${both}`)
+    }
     await page.locator('[data-vertical="crm"]').click()
     await statusPill('unsupported').click()
     await expectPage(data.total, 'clearing the status filter')
