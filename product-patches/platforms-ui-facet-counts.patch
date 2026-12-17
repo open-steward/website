@@ -1,0 +1,225 @@
+diff --git a/packages/platforms-ui/src/index.ts b/packages/platforms-ui/src/index.ts
+index 378033b..c7574bc 100644
+--- a/packages/platforms-ui/src/index.ts
++++ b/packages/platforms-ui/src/index.ts
+@@ -406,14 +406,16 @@ function buildClientScript(
+       filters.classList.add('segmented')
+       filters.setAttribute('role', 'tablist')
+ 
++      // The pills' text (label and count) is written by recount() on every
++      // render(), so the counts follow the other row's choice and the search.
+       var allPill = document.createElement('button')
+       allPill.type = 'button'
+       allPill.className = 'segmented__btn'
+       allPill.setAttribute('role', 'tab')
+-      allPill.textContent = 'All · ' + data.total
+       allPill.setAttribute('aria-pressed', 'true')
+       allPill.onclick = function () { state.vertical = null; syncHash(); render() }
+       filters.appendChild(allPill)
++      var verticalPills = []
+       verticals.forEach(function (v) {
+         var pill = document.createElement('button')
+         pill.type = 'button'
+@@ -421,27 +423,26 @@ function buildClientScript(
+         pill.setAttribute('role', 'tab')
+         pill.setAttribute('data-vertical', v)
+         pill.setAttribute('aria-pressed', 'false')
+-        pill.textContent = vLabel(v) + ' · ' + (data.counts[v] || 0)
+         pill.onclick = function () { state.vertical = (state.vertical === v ? null : v); syncHash(); render() }
+         filters.appendChild(pill)
++        verticalPills.push({ vertical: v, el: pill })
+       })
+ 
+       // Plain toggle buttons in a role=group, not tabs: nothing here is a
+-      // tab panel. No deep link: the status choice never touches the URL.
+-      function statusPill(key, label, n) {
++      // tab panel. The deep link, \`#status=<key>\`, is below.
++      var statusPills = []
++      function statusPill(key, label) {
+         var pill = document.createElement('button')
+         pill.type = 'button'
+         pill.className = 'segmented__btn'
+         pill.setAttribute('data-status', key)
+         pill.setAttribute('aria-pressed', String(key === 'all'))
+-        pill.textContent = label + ' · ' + n
+         pill.onclick = function () { state.status = (key === 'all' || state.status === key ? null : key); syncStatusHash(); render() }
+         statusFilters.appendChild(pill)
++        statusPills.push({ key: key, label: label, el: pill })
+       }
+-      statusPill('all', 'All', data.total)
+-      STATUSES.forEach(function (s) {
+-        statusPill(s.key, s.label, (data.platforms || []).filter(s.test).length)
+-      })
++      statusPill('all', 'All')
++      STATUSES.forEach(function (s) { statusPill(s.key, s.label) })
+ 
+       // Deep link: \`#vertical=<slug>\` opens on that vertical's pill (the docs
+       // landing page's "Browse <vertical> adapters" links). A hash rather than
+@@ -722,15 +723,41 @@ function buildClientScript(
+         )
+       }
+ 
+-      function matches(p) {
+-        if (state.vertical && p.vertical !== state.vertical) return false
+-        if (state.status && !STATUSES.some(function (s) { return s.key === state.status && s.test(p) })) return false
++      function inVertical(p) { return !state.vertical || p.vertical === state.vertical }
++      function inStatus(p) { return !state.status || STATUSES.some(function (s) { return s.key === state.status && s.test(p) }) }
++      function inSearch(p) {
+         if (!state.q) return true
+         var hay = ((p.name || '') + ' ' + (p.slug || '') + ' ' + (p.vertical || '') + ' ' + (p.category || '') + ' ' + (p.country_label || '') + ' ' + (p.auth_label || '') + ' ' + (p.description || '')).toLowerCase()
+         return hay.indexOf(state.q) !== -1
+       }
++      function matches(p) { return inVertical(p) && inStatus(p) && inSearch(p) }
++
++      // Each pill counts the platforms its click would show: the other row's
++      // choice and the search apply, its own row's choice does not, so a row
++      // reads as its alternatives. A pill that would show nothing reads 0.
++      function recount() {
++        var byVertical = {}
++        var byStatus = {}
++        var verticalAll = 0
++        var statusAll = 0
++        data.platforms.forEach(function (p) {
++          if (!inSearch(p)) return
++          if (inStatus(p)) {
++            verticalAll++
++            byVertical[p.vertical] = (byVertical[p.vertical] || 0) + 1
++          }
++          if (inVertical(p)) {
++            statusAll++
++            STATUSES.forEach(function (s) { if (s.test(p)) byStatus[s.key] = (byStatus[s.key] || 0) + 1 })
++          }
++        })
++        allPill.textContent = 'All · ' + verticalAll
++        verticalPills.forEach(function (x) { x.el.textContent = vLabel(x.vertical) + ' · ' + (byVertical[x.vertical] || 0) })
++        statusPills.forEach(function (x) { x.el.textContent = x.label + ' · ' + (x.key === 'all' ? statusAll : (byStatus[x.key] || 0)) })
++      }
+ 
+       function render() {
++        recount()
+         filters.querySelectorAll('[data-vertical]').forEach(function (b) {
+           b.setAttribute('aria-pressed', String(b.getAttribute('data-vertical') === state.vertical))
+         })
+diff --git a/packages/platforms-ui/tests/facet-counts.test.ts b/packages/platforms-ui/tests/facet-counts.test.ts
+new file mode 100644
+index 0000000..d0d65d6
+--- /dev/null
++++ b/packages/platforms-ui/tests/facet-counts.test.ts
+@@ -0,0 +1,96 @@
++/**
++ * The pill counts. Each pill counts the platforms its click would show: the
++ * other row's choice and the search apply, the pill's own row's choice does
++ * not (a row's numbers are its alternatives). So picking Accounting recounts
++ * the status pills within Accounting, picking Verified recounts the vertical
++ * pills within Verified, and typing in the search box recounts both. A pill
++ * that would show nothing reads 0 and stays clickable.
++ *
++ * Runs the real client script through `renderPage` in
++ * tests/helpers/render-grid.ts.
++ */
++import { describe, expect, it } from 'vitest'
++import { renderPage } from './helpers/render-grid.js'
++import type { PlatformEntry } from '../src/index.js'
++
++const platforms: PlatformEntry[] = [
++  { vertical: 'accounting', slug: 'xero', name: 'Xero', verification: 'verified' },
++  { vertical: 'accounting', slug: 'fortnox', name: 'Fortnox', verification: 'unit-tested' },
++  { vertical: 'accounting', slug: 'visma', name: 'Visma', unsupported: { reason: 'No public API' } },
++  { vertical: 'crm', slug: 'nutshell', name: 'Nutshell', verification: 'verified' },
++  { vertical: 'crm', slug: 'pipedrive', name: 'Pipedrive', unsupported: { reason: 'Partner-only' } },
++  { vertical: 'payments', slug: 'stripe', name: 'Stripe', verification: 'unit-tested' },
++]
++const VERTICAL_TOTALS = ['All · 6', 'Accounting · 3', 'CRM · 2', 'Payments · 1']
++const STATUS_TOTALS = ['All · 6', 'Verified · 2', 'Unsupported · 2']
++
++describe('pill counts', () => {
++  it('count every platform on both rows before any choice', async () => {
++    const page = await renderPage(platforms)
++    expect(page.verticalLabels()).toEqual(VERTICAL_TOTALS)
++    expect(page.statusLabels()).toEqual(STATUS_TOTALS)
++  })
++
++  it('recount the status row within the picked vertical, and leave the vertical row as it was', async () => {
++    const page = await renderPage(platforms)
++    page.click('accounting')
++    expect(page.statusLabels()).toEqual(['All · 3', 'Verified · 1', 'Unsupported · 1'])
++    expect(page.verticalLabels()).toEqual(VERTICAL_TOTALS)
++  })
++
++  it('recount the vertical row within the picked status, zero included, and leave the status row as it was', async () => {
++    const page = await renderPage(platforms)
++    page.clickStatus('verified')
++    expect(page.verticalLabels()).toEqual(['All · 2', 'Accounting · 1', 'CRM · 1', 'Payments · 0'])
++    expect(page.statusLabels()).toEqual(STATUS_TOTALS)
++  })
++
++  it('count each row within the other when both are picked, matching the cards shown', async () => {
++    const page = await renderPage(platforms)
++    page.click('crm')
++    page.clickStatus('unsupported')
++    expect(page.verticalLabels()).toEqual(['All · 2', 'Accounting · 1', 'CRM · 1', 'Payments · 0'])
++    expect(page.statusLabels()).toEqual(['All · 2', 'Verified · 1', 'Unsupported · 1'])
++    expect(page.shown()).toEqual(['Pipedrive'])
++  })
++
++  it('recount both rows within the search, and go back when it is cleared', async () => {
++    const page = await renderPage(platforms)
++    page.search('crm')
++    expect(page.verticalLabels()).toEqual(['All · 2', 'Accounting · 0', 'CRM · 2', 'Payments · 0'])
++    expect(page.statusLabels()).toEqual(['All · 2', 'Verified · 1', 'Unsupported · 1'])
++    page.search('')
++    expect(page.verticalLabels()).toEqual(VERTICAL_TOTALS)
++    expect(page.statusLabels()).toEqual(STATUS_TOTALS)
++  })
++
++  it('go back to the totals when both choices are cleared', async () => {
++    const page = await renderPage(platforms)
++    page.click('crm')
++    page.clickStatus('verified')
++    page.click('crm')
++    page.clickStatus('verified')
++    expect(page.verticalLabels()).toEqual(VERTICAL_TOTALS)
++    expect(page.statusLabels()).toEqual(STATUS_TOTALS)
++  })
++
++  it('keep a zero pill clickable: it shows no cards', async () => {
++    const page = await renderPage(platforms)
++    page.clickStatus('verified')
++    page.click('payments')
++    expect(page.pressed()).toBe('payments')
++    expect(page.shown()).toEqual([])
++  })
++
++  it('count within a status a #status= link opened on', async () => {
++    const page = await renderPage(platforms, {}, { hash: '#status=verified' })
++    expect(page.verticalLabels()).toEqual(['All · 2', 'Accounting · 1', 'CRM · 1', 'Payments · 0'])
++    expect(page.statusLabels()).toEqual(STATUS_TOTALS)
++  })
++
++  it('count within a vertical a #vertical= link opened on', async () => {
++    const page = await renderPage(platforms, {}, { hash: '#vertical=crm' })
++    expect(page.statusLabels()).toEqual(['All · 2', 'Verified · 1', 'Unsupported · 1'])
++    expect(page.verticalLabels()).toEqual(VERTICAL_TOTALS)
++  })
++})
+diff --git a/packages/platforms-ui/tests/helpers/render-grid.ts b/packages/platforms-ui/tests/helpers/render-grid.ts
+index f4e0010..d673bb2 100644
+--- a/packages/platforms-ui/tests/helpers/render-grid.ts
++++ b/packages/platforms-ui/tests/helpers/render-grid.ts
+@@ -149,6 +149,8 @@ export interface RenderedPage {
+   hash(): string
+   /** Navigates to a new hash and fires `hashchange`, like the address bar. */
+   setHash(hash: string): void
++  /** The vertical pills' text, in order, e.g. `['All · 6', 'Accounting · 3']`. */
++  verticalLabels(): string[]
+   /** Clicks the pill for `vertical`, or the All pill for `'all'`. */
+   click(vertical: string): void
+   /** `data-status` of the one pressed status pill (`'all'` for its All). */
+@@ -243,6 +245,7 @@ export async function renderPage(
+       fakeLocation.hash = hash
+       for (const fn of hashListeners) fn()
+     },
++    verticalLabels: () => pills.map((p) => p.textContent),
+     click(vertical: string) {
+       const pill =
+         vertical === 'all'
