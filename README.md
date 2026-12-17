@@ -216,11 +216,9 @@ every label against what is painted behind it, and a label below 4.5:1 (WCAG AA)
 build, naming the diagram, the label and both colours. A colour the product's diagram sets badly
 is fixed in the product; the rest is `apps/docs/scripts/mermaid.mjs`.
 
-`product-patches/` (absent when there are none) holds fixes to the product's files that
-this site applies on top of the pinned commit until the product carries them. Today it holds
-`platforms-ui-facet-counts.patch`: the catalogue's pill counts follow the other row's choice and
-the search, with its tests in the product's suite. Each file applies to the product repository
-with `git apply`. Once the product carries a patch,
+`product-patches/` (absent when there are none, as now) holds fixes to the product's files that
+this site applies on top of the pinned commit until the product carries them. Each file applies
+to the product repository with `git apply`. Once the product carries a patch,
 the fetch reports it and the product sync deletes it in its pull request. A patch that neither
 applies nor is already there stops the fetch: redo it against the new commit.
 
