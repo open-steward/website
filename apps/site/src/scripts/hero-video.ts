@@ -15,7 +15,10 @@ if (loop && full && actions && watch && pause) {
   let wanted = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   // A browser may refuse to play (data saver, no H.264): the poster stays, which is fine.
-  const play = (): void => void loop.play().catch(() => {})
+  const play = (): void => {
+    if (loop.error) loop.load() // a download that broke off: start it again
+    void loop.play().catch(() => {})
+  }
   const label = (): void => {
     pause.textContent = loop.paused ? 'Play' : 'Pause'
   }
@@ -23,9 +26,11 @@ if (loop && full && actions && watch && pause) {
   // The button appears once there is something to pause, or to start under reduced motion.
   pause.hidden = wanted || loop.canPlayType('video/mp4; codecs="avc1.640028"') === ''
   label()
+  let onScreen = true
   loop.addEventListener('playing', () => {
     pause.hidden = false
     label()
+    if (!onScreen) loop.pause()
   })
   loop.addEventListener('pause', label)
 
@@ -38,8 +43,10 @@ if (loop && full && actions && watch && pause) {
 
   new IntersectionObserver(
     ([entry]) => {
-      if (entry?.isIntersecting && wanted && !loop.hidden) play()
-      else loop.pause()
+      onScreen = entry?.isIntersecting ?? false
+      if (onScreen && wanted && !loop.hidden) play()
+      // Scrolled past before it started: let it load, since WebKit drops the download on a pause.
+      else if (loop.currentTime > 0) loop.pause()
     },
     { threshold: 0.25 },
   ).observe(loop)

@@ -217,7 +217,10 @@ async function checkVideo(page, label, name, viewport) {
           }
         }, 100)
       }))
-  if (!(await moving(loop))) return fail('the loop does not play')
+  if (!(await moving(loop))) {
+    const state = await loop.evaluate((v) => `at ${v.currentTime}s, paused ${v.paused}, ready ${v.readyState}, network ${v.networkState}, error ${v.error?.code ?? 'none'}`)
+    return fail(`the loop does not play at ${viewport.width}px (${state})`)
+  }
   await pause.click()
   if (!(await loop.evaluate((v) => v.paused))) fail('Pause does not pause the loop')
   if ((await pause.innerText()).trim() !== 'Play') fail('the button does not say Play while the loop is paused')
@@ -444,7 +447,7 @@ async function visit(browserType, viewport, spec) {
   page.on('requestfailed', (request) => {
     // Browsers drop video requests themselves (enough buffered, another range wanted);
     // checkVideo covers whether the videos play, and a blocked one is a CSP violation below.
-    if (request.resourceType() === 'media') return
+    if (request.resourceType() === 'media' || request.url().endsWith('.mp4')) return
     note(label, spec.name, `request failed: ${request.url()} ${request.failure()?.errorText}`)
   })
   page.on('response', (response) => {
