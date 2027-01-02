@@ -104,6 +104,14 @@ p { margin: 0 0 var(--space-3); }
 
 .btn .icon { font-size: 1.1em; }
 
+/* ---- Product video ----------------------------------------------------- */
+.hero-video { padding-top: 0; padding-bottom: var(--space-6); text-align: center; }
+.hero-video__media { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: var(--radius-lg); background: #FAF9F6; }
+/* The video is drawn on the light theme's paper, so there it has no edge; the dark theme frames it. */
+[data-theme="dark"] .hero-video__media { border: 1px solid var(--border-default); }
+.hero-video__media[hidden], .hero-video__actions[hidden], .hero-video .btn[hidden] { display: none; }
+.hero-video__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); margin-top: var(--space-4); }
+
 /* ---- Install snippet --------------------------------------------------- */
 .install { max-width: 720px; margin: 0 auto; }
 .code-copy { position: relative; }

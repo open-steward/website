@@ -2,7 +2,7 @@
 // page stays the one source: what it says is what the Markdown says.
 //
 // Left out: anything hidden from assistive technology too (aria-hidden, hidden), icons (svg),
-// controls (button), and scripts. Links and images become absolute URLs, so the text reads the
+// controls (button), videos (a link beside one stays), and scripts. Links and images become absolute URLs, so the text reads the
 // same out of context.
 
 import { select } from 'hast-util-select'
@@ -12,7 +12,7 @@ import remarkGfm from 'remark-gfm'
 import remarkStringify from 'remark-stringify'
 import { unified } from 'unified'
 
-const DROP = new Set(['svg', 'button', 'script', 'style', 'template', 'noscript'])
+const DROP = new Set(['svg', 'button', 'video', 'script', 'style', 'template', 'noscript'])
 
 function prune(node, base, inPre = false) {
   if (!node.children) return

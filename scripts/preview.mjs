@@ -51,10 +51,28 @@ function localise(location, req) {
     .replace(/^https:\/\/docs\.opensteward\.dev(?=\/|$)/, `http://${here}:${base + 1}`)
 }
 
+/** The part of a file a Range header asks for, as CloudFront serves it (WebKit plays video no other way). */
+function rangeOf(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? '')
+  if (!match || (match[1] === '' && match[2] === '')) return null
+  const start = match[1] === '' ? Math.max(0, size - Number(match[2])) : Number(match[1])
+  const end = match[1] === '' || match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1)
+  return start <= end ? { start, end } : null
+}
+
 function send(res, status, headers, file) {
-  res.writeHead(status, headers)
-  if (file && res.req.method !== 'HEAD') createReadStream(file).pipe(res)
-  else res.end()
+  const size = file && status === 200 ? statSync(file).size : 0
+  const range = size > 0 ? rangeOf(res.req.headers.range, size) : null
+  if (range) {
+    status = 206
+    headers = { ...headers, 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'content-length': String(range.end - range.start + 1) }
+  }
+  res.writeHead(status, size > 0 ? { ...headers, 'accept-ranges': 'bytes' } : headers)
+  if (!file || res.req.method === 'HEAD') return void res.end()
+  const stream = createReadStream(file, range ?? undefined)
+  // A browser drops a video request once it has enough, or wants another part.
+  res.on('close', () => stream.destroy())
+  stream.pipe(res)
 }
 
 function handle(host, req, res) {

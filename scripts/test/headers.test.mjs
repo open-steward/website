@@ -38,6 +38,8 @@ describe('contentTypeFor', () => {
     expect(contentTypeFor('site/index.html')).toBe('text/html; charset=utf-8')
     expect(contentTypeFor('_astro/x.js')).toBe('text/javascript; charset=utf-8')
     expect(contentTypeFor('docs/diagrams/a.svg')).toBe('image/svg+xml')
+    expect(contentTypeFor('_astro/opensteward-hero-loop.x.mp4')).toBe('video/mp4')
+    expect(contentTypeFor('_astro/opensteward-explainer.en.x.vtt')).toBe('text/vtt; charset=utf-8')
     expect(contentTypeFor('docs/pagefind/wasm.en.pagefind')).toBe('application/octet-stream')
     expect(contentTypeFor('docs/admin/status.md')).toBe('text/markdown; charset=utf-8')
     expect(contentTypeFor('site/llms.txt')).toBe('text/plain; charset=utf-8')

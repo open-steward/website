@@ -2,6 +2,7 @@
 import { Image } from 'astro:assets'
 import statusDark from '@product-docs/assets/screenshots/admin/status-dark.png'
 import statusLight from '@product-docs/assets/screenshots/admin/status-light.png'
+import HeroVideo from '../components/HeroVideo.astro'
 import Icon from '../components/Icon.astro'
 import Base from '../layouts/Base.astro'
 import { LICENSE_CTA, LINKS, builtInDashboards, docsPage, platformCount, verifiedLive, verticals } from '../data/product'
@@ -78,6 +79,8 @@ const features = [
     </div>
     <p class="hero__note">Runs on your own infrastructure, with no phone-home.</p>
   </section>
+
+  <HeroVideo />
 
   <section class="marketing install" aria-label="Install">
     <div class="code-copy">

@@ -9,8 +9,8 @@ The OpenSteward website and documentation, and the AWS stack that serves them:
 | `www.opensteward.dev` | 301 to `https://opensteward.dev/<same path>` | the CloudFront function |
 | `opensteward.dev/license` | 301 to `https://license.opensteward.dev/` (every install prints this URL) | the CloudFront function |
 
-Both sites are static: no backend, no forms, no cookies and no analytics. Every script and font,
-Swagger UI's included, is served from these two hosts; the one thing loaded from another site is
+Both sites are static: no backend, no forms, no cookies and no analytics. Every script, font and
+video, Swagger UI's included, is served from these two hosts; the one thing loaded from another site is
 the platform logos on the docs' Platforms page, from Brandfetch (see the Content-Security-Policy
 below). They
 use the product's design system (`packages/design-system` in
@@ -79,7 +79,10 @@ _astro/...    both builds' content-hashed CSS, JS, fonts and images, shared by b
 
 The policy allows no inline script or style at all (`script-src 'self'; style-src 'self'`, plus
 `'wasm-unsafe-eval'` on the docs for the Pagefind search), so it needs no hashes and never changes
-with the content. To make the built pages satisfy it:
+with the content. The marketing site also has `media-src 'self'`, for the home page's video and its
+captions (`apps/site/src/components/HeroVideo.astro`); the docs allow no video. The policy is
+set by a CloudFront Function, which only `cdk deploy` updates: deploy a policy change before merging
+a page that needs it. To make the built pages satisfy it:
 
 - Astro writes every stylesheet and script to a file (`inlineStylesheets: 'never'`,
   `assetsInlineLimit: 0`).
