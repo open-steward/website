@@ -53,6 +53,9 @@ if (loop && full && actions && watch && pause) {
     loop.hidden = true
     actions.hidden = true
     full.hidden = false
+    // WebKit does not turn on a <track default> by itself here.
+    const captions = full.textTracks[0]
+    if (captions) captions.mode = 'showing'
     full.focus()
     void full.play().catch(() => {})
   })

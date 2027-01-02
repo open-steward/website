@@ -225,8 +225,19 @@ async function checkVideo(page, label, name, viewport) {
   if (!(await full.isVisible()) || (await loop.isVisible())) fail('"Watch with sound" does not swap in the full video')
   if (!(await moving(full))) fail('the full video does not play')
   if (await full.evaluate((v) => v.muted)) fail('the full video is muted')
-  const cues = await full.evaluate((v) => v.textTracks[0]?.cues?.length ?? 0)
-  if (cues < 20) fail(`the full video has ${cues} captions`)
+  // The captions load on their own, after the video has started.
+  const captions = await full.evaluate((v) => new Promise((resolve) => {
+    const started = Date.now()
+    const timer = setInterval(() => {
+      const track = v.textTracks[0]
+      const cues = track?.cues?.length ?? 0
+      if (cues > 0 || Date.now() - started > 10_000) {
+        clearInterval(timer)
+        resolve({ cues, mode: track?.mode })
+      }
+    }, 100)
+  }))
+  if (captions.cues < 20 || captions.mode !== 'showing') fail(`the full video has ${captions.cues} captions, ${captions.mode}`)
   await full.evaluate((v) => v.pause())
 
   const context = await contexts[label].newContext({ viewport, reducedMotion: 'reduce' })
