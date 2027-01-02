@@ -260,6 +260,7 @@ describe('viewer-response function', () => {
     expect(policy.get('img-src')).toBe("'self' data:")
     expect(policy.get('font-src')).toBe("'self'")
     expect(policy.get('connect-src')).toBe("'self'")
+    expect(policy.get('media-src')).toBe("'self'")
     expect(policy.get('frame-ancestors')).toBe("'none'")
     expect(policy.get('base-uri')).toBe("'none'")
     expect(policy.get('form-action')).toBe("'none'")
@@ -290,12 +291,14 @@ describe('viewer-response function', () => {
     }
   })
 
-  it("adds only 'wasm-unsafe-eval' for the docs search", () => {
+  it("adds only 'wasm-unsafe-eval' for the docs search, and leaves out the site's video", () => {
     const site = csp(runResponse('opensteward.dev', 'text/html'))
     const docs = csp(runResponse('docs.opensteward.dev', 'text/html'))
     expect(docs.get('script-src')).toBe("'self' 'wasm-unsafe-eval'")
+    expect(docs.has('media-src')).toBe(false)
     docs.delete('script-src')
     site.delete('script-src')
+    site.delete('media-src')
     expect(docs).toEqual(site)
   })
 

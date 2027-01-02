@@ -5,7 +5,8 @@
 // harmless ones in lib/page-errors.mjs) or failed request, and checks that the theme toggle and
 // the docs search (Pagefind, WebAssembly) work under it, that the marketing pages' buttons keep
 // readable text when hovered, and that the commercial licensing decision tree works, with and
-// without JavaScript. On the docs' Platforms page, Brandfetch's logo CDN is stubbed: the checks
+// without JavaScript, and that the home page's video plays (in a browser with H.264, which
+// Playwright's own Chromium lacks). On the docs' Platforms page, Brandfetch's logo CDN is stubbed: the checks
 // never call it.
 //
 //   node scripts/browser-check.mjs              (after `pnpm build`)
@@ -186,6 +187,52 @@ async function checkDecisionTree(page, label, name, viewport) {
     const text = await items.nth(i).innerText()
     if (!/\bYes\b/.test(text) || !/\bNo\b/.test(text)) fail(`without JavaScript: question ${i + 1} lacks Yes or No`)
   }
+  await context.close()
+}
+
+// The home page's video: the loop plays by itself and can be paused, "Watch with sound" swaps in
+// the full version with its captions, and under reduced motion nothing plays. A browser without
+// H.264 (Playwright's Chromium) keeps the poster, and a button that does nothing stays hidden.
+async function checkVideo(page, label, name, viewport) {
+  const fail = (message) => note(label, name, message)
+  const loop = page.locator('[data-hero-loop]')
+  const full = page.locator('[data-hero-full]')
+  const pause = page.locator('[data-hero-pause]')
+  await loop.scrollIntoViewIfNeeded()
+  const box = await loop.boundingBox()
+  if (!box || Math.abs(box.width / box.height - 16 / 9) > 0.02) fail(`the video is drawn ${box ? `${Math.round(box.width)}x${Math.round(box.height)}` : 'nowhere'}, not 16:9`)
+  if (!(await loop.evaluate((v) => v.canPlayType('video/mp4; codecs="avc1.640028"') !== ''))) {
+    if (await pause.isVisible()) fail('a Pause button with nothing to play')
+    return
+  }
+  const moving = (video) =>
+    video
+      .evaluate((v) => new Promise((resolve) => {
+        const from = v.currentTime
+        const started = Date.now()
+        const timer = setInterval(() => {
+          if (v.currentTime > from + 0.2 || Date.now() - started > 10_000) {
+            clearInterval(timer)
+            resolve(v.currentTime > from + 0.2)
+          }
+        }, 100)
+      }))
+  if (!(await moving(loop))) return fail('the loop does not play')
+  await pause.click()
+  if (!(await loop.evaluate((v) => v.paused))) fail('Pause does not pause the loop')
+  if ((await pause.innerText()).trim() !== 'Play') fail('the button does not say Play while the loop is paused')
+  await page.locator('[data-hero-watch]').click()
+  if (!(await full.isVisible()) || (await loop.isVisible())) fail('"Watch with sound" does not swap in the full video')
+  if (!(await moving(full))) fail('the full video does not play')
+  if (await full.evaluate((v) => v.muted)) fail('the full video is muted')
+  const cues = await full.evaluate((v) => v.textTracks[0]?.cues?.length ?? 0)
+  if (cues < 20) fail(`the full video has ${cues} captions`)
+  await full.evaluate((v) => v.pause())
+
+  const context = await contexts[label].newContext({ viewport, reducedMotion: 'reduce' })
+  const still = await context.newPage()
+  await still.goto(page.url(), { waitUntil: 'networkidle' })
+  if (!(await still.locator('[data-hero-loop]').evaluate((v) => v.paused && v.currentTime === 0))) fail('the loop plays under reduced motion')
   await context.close()
 }
 
@@ -383,7 +430,12 @@ async function visit(browserType, viewport, spec) {
     if (spec.brandfetch && origin === BRANDFETCH) return void logoRequests.push(request.url())
     if (protocol !== 'data:' && origin !== SITE && origin !== DOCS) note(label, spec.name, `request to another origin: ${request.url()}`)
   })
-  page.on('requestfailed', (request) => note(label, spec.name, `request failed: ${request.url()} ${request.failure()?.errorText}`))
+  page.on('requestfailed', (request) => {
+    // Browsers drop video requests themselves (enough buffered, another range wanted);
+    // checkVideo covers whether the videos play, and a blocked one is a CSP violation below.
+    if (request.resourceType() === 'media') return
+    note(label, spec.name, `request failed: ${request.url()} ${request.failure()?.errorText}`)
+  })
   page.on('response', (response) => {
     if (spec.brandfetch && response.url().startsWith(BRANDFETCH)) return
     if (response.status() >= 400 && response.url() !== spec.url) note(label, spec.name, `${response.status()} for ${response.url()}`)
@@ -414,6 +466,7 @@ async function visit(browserType, viewport, spec) {
     await page.locator('[data-theme-toggle]:visible').first().click()
     const after = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
     if (before === after) note(label, spec.name, 'theme toggle did not change the theme')
+    await checkVideo(page, label, spec.name, viewport)
   }
   if (spec.name === 'site-commercial-licensing') {
     // The scenarios table scrolls in its own box; the page itself never scrolls sideways.

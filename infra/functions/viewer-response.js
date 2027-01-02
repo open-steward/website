@@ -8,6 +8,7 @@
 // That way the policy needs no hashes and never changes with the content.
 //
 // Per host:
+//   - the marketing site adds media-src 'self', for the home page's own video and captions;
 //   - the docs add 'wasm-unsafe-eval': Pagefind, the docs search, runs
 //     WebAssembly;
 //   - SVG files get their own policy: the diagrams carry their styles inside
@@ -26,7 +27,7 @@ var OTHER_DIRECTIVES =
   "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; " +
   "form-action 'none'; frame-ancestors 'none'";
 var PAGE_DIRECTIVES = "default-src 'none'; style-src 'self'; img-src 'self' data:; " + OTHER_DIRECTIVES;
-var SITE_CSP = "script-src 'self'; " + PAGE_DIRECTIVES;
+var SITE_CSP = "script-src 'self'; media-src 'self'; " + PAGE_DIRECTIVES;
 var DOCS_CSP = "script-src 'self' 'wasm-unsafe-eval'; " + PAGE_DIRECTIVES;
 var PLATFORMS_CSP =
   "script-src 'self' 'wasm-unsafe-eval'; default-src 'none'; style-src 'self'; " +

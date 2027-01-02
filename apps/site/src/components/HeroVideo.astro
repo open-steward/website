@@ -1,0 +1,57 @@
+---
+// The product video, under the hero: a silent loop, and the full version with a voiceover and
+// captions behind "Watch with sound". Both are ours and served from /_astro/ (content-hashed),
+// which the Content-Security-Policy allows with media-src 'self'.
+//
+// Nothing plays or downloads on its own account: scripts/hero-video.ts starts the loop, unless
+// the visitor asked for less motion, and without JavaScript the button is a link to the file.
+import { getImage } from 'astro:assets'
+import captions from '../assets/video/opensteward-explainer.en.vtt?url'
+import explainerPoster from '../assets/video/opensteward-explainer.jpg'
+import explainer from '../assets/video/opensteward-explainer.mp4?url'
+import loopPoster from '../assets/video/opensteward-hero-loop.jpg'
+import loop from '../assets/video/opensteward-hero-loop.mp4?url'
+import Icon from './Icon.astro'
+
+const poster = async (src: ImageMetadata) => (await getImage({ src, width: 1600, format: 'webp' })).src
+---
+
+<figure class="marketing hero-video" data-hero-video aria-label="Product video">
+  <video
+    class="hero-video__media"
+    data-hero-loop
+    width="1920"
+    height="1080"
+    muted
+    loop
+    playsinline
+    preload="none"
+    poster={await poster(loopPoster)}
+    aria-label="OpenSteward in 40 seconds, without sound: one data shape for every platform, a growing catalog, customers connecting their own accounts, read-only AI agents, a tour of the admin console, running it in your own cloud with nothing sent to the vendor, and a flat license compared with per-account pricing."
+  >
+    <source src={loop} type={'video/mp4; codecs="avc1.640028"'} />
+  </video>
+  <video
+    class="hero-video__media"
+    data-hero-full
+    width="1920"
+    height="1080"
+    controls
+    playsinline
+    preload="none"
+    poster={await poster(explainerPoster)}
+    aria-label="OpenSteward explained, with sound and captions"
+    hidden
+  >
+    <source src={explainer} type={'video/mp4; codecs="avc1.640028, mp4a.40.2"'} />
+    <track kind="captions" srclang="en" label="English" src={captions} default />
+  </video>
+  <div class="hero-video__actions" data-hero-actions>
+    <a class="btn btn--secondary btn--lg" href={explainer} data-hero-watch><Icon name="play" />Watch with sound (1:53)</a>
+    <button type="button" class="btn btn--ghost btn--lg" data-hero-pause hidden>Pause</button>
+  </div>
+</figure>
+
+<script>
+  import '../scripts/hero-video'
+</script>

@@ -31,6 +31,8 @@ const TYPES = {
   webp: 'image/webp',
   avif: 'image/avif',
   ico: 'image/x-icon',
+  mp4: 'video/mp4',
+  vtt: 'text/vtt; charset=utf-8',
   ttf: 'font/ttf',
   woff: 'font/woff',
   woff2: 'font/woff2',

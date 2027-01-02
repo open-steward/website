@@ -21,6 +21,14 @@ describe('pageToMarkdown', () => {
     expect(md.trim()).toBe('Xero')
   })
 
+  it('leaves out a video but keeps the link beside it', () => {
+    const md = pageToMarkdown(
+      page('<figure><video poster="/p.webp"><source src="/v.mp4"></video><div><a href="/_astro/v.mp4">Watch</a></div></figure>'),
+      'https://opensteward.dev/',
+    )
+    expect(md.trim()).toBe('[Watch](https://opensteward.dev/_astro/v.mp4)')
+  })
+
   it('keeps elements that sit side by side apart', () => {
     const md = pageToMarkdown(page('<p><a href="https://a.example/">One</a><a href="/two/">Two</a></p>'), 'https://opensteward.dev/')
     expect(md).toContain('[One](https://a.example/) [Two](https://opensteward.dev/two/)')
